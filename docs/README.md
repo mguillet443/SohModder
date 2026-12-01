@@ -18,6 +18,9 @@ SohModder te permet de modifier les **textures** (images), les **dialogues**, le
 12. [Tuto : créer ta propre scène dans Blender](12-creer-une-scene.md)
 13. [Tuto : changer les sons du jeu](13-sons.md) (10 min)
 14. [Tuto : mettre n'importe quelle image à la place d'une texture, et la voir en 3D](14-importer-une-image.md) (5 min)
+15. [Tuto : modifier une animation (faire lever le bras de Link)](15-animations.md) (10 min)
+17. [Tuto : régler les personnages (taille, vitesse, vie, Link)](17-personnages.md) (5 min, demande les sources de SoH)
+16. [Tuto : changer les musiques (un instrument ou un morceau entier)](16-musiques.md) (10 min)
 
 ## Le principe en 30 secondes
 

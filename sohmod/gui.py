@@ -146,6 +146,9 @@ class App(tk.Tk):
             if pos is not None and len(self.onglets.tabs()) > n_avant:
                 self.onglets.insert(pos, self.onglets.tabs()[-1])
             self._extra.append((nom, obj))
+        for t in self.onglets.tabs():  # « Jouer » toujours en dernier
+            if "Jouer" in self.onglets.tab(t, "text"):
+                self.onglets.insert("end", t)
 
     def _charger_extra(self):
         for nom, obj in getattr(self, "_extra", []):
