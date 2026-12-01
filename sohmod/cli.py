@@ -34,6 +34,9 @@ def main(argv=None):
     sub.add_parser("paquet", help="fabrique le mod .o2r et l'installe dans SoH/mods")
     sub.add_parser("jouer", help="paquet + lance SoH")
 
+    if not argv:  # sans argument : interface graphique
+        from .gui import main as gui
+        return gui()
     a = ap.parse_args(argv)
 
     if a.cmd == "nouveau":

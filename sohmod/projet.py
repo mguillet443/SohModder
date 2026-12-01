@@ -104,6 +104,9 @@ class Projet:
                 continue
             nom, fmt = m.groups()
             im = Image.open(png)
+            if fmt.startswith("ci") and im.mode != "P":
+                im = self._reindexer(nom, fmt, im)
+                avert.append(f"{rel} : enregistrée en couleurs normales, reconvertie avec la palette d'origine")
             if nom in A:
                 fmt0, w0, h0, _ = textures.lire_ressource(A.lire(nom))
                 if (im.width, im.height) != (w0, h0):
@@ -140,6 +143,27 @@ class Projet:
             if f.is_file():
                 res[f.relative_to(self.dossier / "brut").as_posix()] = f.read_bytes()
         return res, avert
+
+    def _reindexer(self, nom, fmt, im):
+        """PNG enregistré en RVB par un logiciel de dessin -> couleurs indexées avec la palette du jeu."""
+        A = self.archive
+        tlut = self.infos_textures.get(nom, {}).get("tlut_chemin")
+        if not (nom in A and tlut in A):
+            return im.convert("RGBA").quantize(256 if fmt == "ci8" else 16)
+        fmt0, w, h, brut = textures.lire_ressource(A.lire(nom))
+        ref = textures.decoder(fmt0, w, h, brut, textures.lire_ressource(A.lire(tlut))[3])
+        import numpy as np
+        n = 256 if fmt == "ci8" else 16
+        pal = np.array(ref.getpalette()[: n * 3], dtype=np.int32).reshape(-1, 3)
+        alpha = np.frombuffer(ref.info.get("transparency", bytes([255] * 256)), np.uint8)[:n].astype(np.int32)
+        px = np.array(im.convert("RGBA"), dtype=np.int32)
+        cible = np.concatenate([pal, alpha[:, None]], 1)
+        d = ((px[:, :, None, :] - cible[None, None]) ** 2).sum(-1)
+        idx = d.argmin(-1).astype(np.uint8)
+        out = Image.fromarray(idx, "P")
+        out.putpalette(ref.getpalette())
+        out.info["transparency"] = ref.info.get("transparency")
+        return out
 
     def empaqueter(self, installer=True):
         res, avert = self.ressources()

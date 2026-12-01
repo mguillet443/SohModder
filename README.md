@@ -4,6 +4,15 @@ Outil pour modder **Ship of Harkinian** (le portage PC d'Ocarina of Time) sans t
 Un mod est un simple dossier : tu y mets des PNG et des textes, l'outil fabrique le fichier `.o2r`
 et l'installe dans `SoH/mods/`.
 
+## Le plus simple : l'application
+
+Cherche **SohModder** dans le menu des applications, ou double-clique sur `SohModder.sh`. Tout se fait avec des boutons :
+- **🎨 Textures :** chercher une image, la voir, la redessiner.
+- **💬 Textes :** réécrire les dialogues, avec un aperçu des bulles.
+- **▶️ Jouer :** fabriquer le mod et lancer le jeu.
+
+👉 **Tutos pas à pas : [docs/README.md](docs/README.md)**, aussi accessibles avec le bouton « 📖 Tutos et aide » de l'application.
+
 ## Installation
 
 ```sh
@@ -11,9 +20,11 @@ cd ~/Documents/SohModder
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ```
 
-Il faut avoir lancé SoH une fois, pour qu'il ait créé `oot.o2r` à partir de ta ROM.
+`SohModder.sh` le fait tout seul au premier lancement. Il faut aussi avoir lancé SoH une fois, pour qu'il ait créé `oot.o2r` à partir de ta ROM.
 
-## Démarrer un mod
+## En ligne de commande (pour les scripts)
+
+### Démarrer un mod
 
 ```sh
 ./sohmod.py nouveau ~/mods/monmod --soh ~/Documents/Zelda/soh/build-cmake/soh --sources ~/Documents/Zelda/soh
