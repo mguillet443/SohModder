@@ -119,6 +119,17 @@ def _trans_rot_zyx(pos, rot):
     return _mat_mul(_mat_mul(_mat_mul(t, rz), ry), rx)
 
 
+def _inverse(m):
+    """inverse d'une matrice 4x4 de transformation rigide (rotation + translation)"""
+    r = [[m[j][i] for j in range(3)] for i in range(3)]
+    t = [-sum(r[i][k] * m[k][3] for k in range(3)) for i in range(3)]
+    return [r[0] + [t[0]], r[1] + [t[1]], r[2] + [t[2]], [0, 0, 0, 1]]
+
+
+def _appliquer(m, p):
+    return [sum(m[i][k] * p[k] for k in range(3)) + m[i][3] for i in range(3)]
+
+
 def _s16(v):
     return v - 0x10000 if v >= 0x8000 else v
 
@@ -174,6 +185,8 @@ class Modeles:
             k += 1
         tampon = [None] * 64
         texture, texture_prec, eclaire = None, None, True
+        tris_depuis_image = True
+        matrice = None
         etendus = {0x20, 0x31, 0x32, 0x33, 0x35, 0x36, 0x38}
         while k + 8 <= len(data):
             w0, w1 = struct.unpack_from("<II", data, k)
@@ -185,6 +198,8 @@ class Modeles:
                 k += 8
             if op == 0xDF:  # G_ENDDL
                 break
+            if op == 0xDA and (w1 >> 24) == 0x0D:  # G_MTX : matrice d'un membre (squelettes « flex »)
+                matrice = ((w1 - 1) & 0xFFFFFF) // 0x40 if w1 & 1 else (w1 & 0xFFFFFF) // 0x40
             if op == 0x32 and suite:  # G_VTX_OTR_HASH
                 n = (w0 >> 12) & 0xFF
                 fin = ((w0 >> 1) & 0x7F)
@@ -193,9 +208,14 @@ class Modeles:
                 base = w1 // 16
                 for i in range(n):
                     if 0 <= v0 + i < 64:
-                        tampon[v0 + i] = (chemin, base + i)
+                        tampon[v0 + i] = (chemin, base + i, matrice)
             elif op == 0x20 and suite:  # G_SETTIMG_OTR_HASH
-                texture_prec, texture = texture, self.par_hash.get((suite[0] << 32) | suite[1])
+                if tris_depuis_image or texture is None:  # 1re texture du matériau = TEXEL0
+                    texture_prec, texture = texture, self.par_hash.get((suite[0] << 32) | suite[1])
+                    tris_depuis_image = False
+            elif op == 0xFD:  # G_SETTIMG classique : texture choisie pendant le jeu (yeux, bouche...)
+                texture_prec, texture = texture, None
+                tris_depuis_image = False
             elif op == 0xF0:  # G_LOADTLUT : l'image chargée était la palette, pas la texture
                 texture = texture_prec
             elif op == 0x31 and suite:  # G_DL_OTR_HASH
@@ -211,6 +231,7 @@ class Modeles:
                 tris = [((w0 >> 16) & 0xFF, (w0 >> 8) & 0xFF, w0 & 0xFF)]
                 if op != 0x05:
                     tris.append(((w1 >> 16) & 0xFF, (w1 >> 8) & 0xFF, w1 & 0xFF))
+                tris_depuis_image = True
                 for t in tris:
                     sommets = [tampon[i // 2] for i in t]
                     if all(sommets):
@@ -248,7 +269,9 @@ class Modeles:
             parties.append((ressource.split("/")[-1], [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], ressource))
 
         cache_sommets, mats, objets = {}, {}, []
+        mats_dl = [m for _, m, _ in parties]  # matrice n = n-ième membre qui a un modèle (ordre de dessin)
         for nom, matrice, dl in parties:
+            matrice_obj = matrice
             tris = self.triangles(dl)
             if not tris:
                 continue
@@ -257,7 +280,8 @@ class Modeles:
                 if tex not in mats:
                     mats[tex] = self._exporter_texture(tex, dossier, len(mats))
                 f = []
-                for ref in refs:
+                for ref3 in refs:
+                    ref = ref3[:2]
                     if ref not in index:
                         chemin, i = ref
                         if chemin not in cache_sommets:
@@ -268,8 +292,15 @@ class Modeles:
                         v = vs[i]
                         tw, th = mats[tex]["taille"]
                         index[ref] = len(sommets)
-                        sommets.append({"ref": [chemin, i], "pos": v[0:3], "uv": [v[4] / 32 / tw, 1 - v[5] / 32 / th],
-                                        "col": None if eclaire else v[6:10]})
+                        pos, conv = list(v[0:3]), None
+                        k = ref3[2]
+                        if k is not None and k < len(mats_dl) and mats_dl[k] is not matrice_obj:
+                            # sommet de jonction : placé par la matrice d'un autre membre
+                            vers_obj = _mat_mul(_inverse(matrice_obj), mats_dl[k])
+                            pos = _appliquer(vers_obj, pos)
+                            conv = _mat_mul(_inverse(mats_dl[k]), matrice_obj)  # pour revenir aux coordonnées du jeu
+                        sommets.append({"ref": [chemin, i], "pos": pos, "uv": [v[4] / 32 / tw, 1 - v[5] / 32 / th],
+                                        "col": None if eclaire else v[6:10], "conv": conv})
                     f.append(index[ref])
                 if len(f) == 3:
                     faces.append(f + [mats[tex]["id"]])
@@ -279,21 +310,47 @@ class Modeles:
         (dossier / "modele.json").write_text(json.dumps(modele))
         return dossier / "modele.json", sum(len(o["sommets"]) for o in objets)
 
+    PREFERES = ("idle", "wait", "stand", "neutral", "normal", "float", "talk")
+
     def _trouver_pose(self, squelette, nb_membres):
-        """Cherche une animation pour mettre le modèle dans une pose lisible (sinon les membres sont en vrac)."""
+        """Cherche une animation « au repos » qui va avec ce squelette (même nombre d'articulations),
+        pour poser le modèle comme en jeu (sans animation, les membres sont en vrac)."""
         objet = squelette.rsplit("/", 1)[0]
+        racine = squelette.split("/")[-1]
+        for prefixe in ("g", "object_"):
+            if racine.startswith(prefixe):
+                racine = racine[len(prefixe):]
+        perso = racine.replace("Skel", "")
         candidats = []
         if "link_boy" in objet or "link_child" in objet:
             candidats.append("objects/gameplay_keep/gPlayerAnim_link_normal_wait")
-        candidats += [n for n in self.A.noms(objet + "/") if "Anim" in n.split("/")[-1]]
-        for c in candidats:
-            if c in self.A:
-                try:
-                    p = pose_animation(self.A.lire(c), self.A, nb_membres)
-                except struct.error:
-                    continue
-                if p and len(p) >= nb_membres:
-                    return p
+        else:
+            # animations du même objet, des objets « frères » (object_ganon_anime1...) et celles qui portent le nom du perso
+            for n in self.A.noms(objet):
+                if "Anim" in n.split("/")[-1]:
+                    candidats.append(n)
+            if len(perso) >= 4:
+                candidats += [n for n in self.A.noms(perso) if "Anim" in n.split("/")[-1]]
+
+            def rang(n):
+                nom = n.split("/")[-1].lower()
+                for i, mot in enumerate(self.PREFERES):
+                    if mot in nom:
+                        return (0, i, nom)
+                return (1, 0, nom)
+
+            candidats = sorted(dict.fromkeys(candidats), key=rang)
+        for c in candidats[:200]:
+            if c not in self.A:
+                continue
+            try:
+                p = pose_animation(self.A.lire(c), self.A, nb_membres)
+            except (struct.error, UnicodeDecodeError):
+                continue
+            if p and len(p) == nb_membres + 1:
+                self.pose_choisie = c
+                return p
+        self.pose_choisie = None
         return None
 
     def _exporter_texture(self, tex, dossier, n):
@@ -314,6 +371,13 @@ class Modeles:
     def appliquer(self, fichier_modif, ressources):
         """Lit le JSON écrit par Blender et met à jour les ressources Vertex (dict chemin -> octets)."""
         m = json.loads(Path(fichier_modif).read_text())
+        conv = {}
+        orig = Path(fichier_modif).with_name("modele.json")
+        if orig.exists():
+            for o in json.loads(orig.read_text())["objets"]:
+                for so in o["sommets"]:
+                    if so.get("conv"):
+                        conv[tuple(so["ref"])] = so["conv"]
         tailles = {i: tuple(mat["taille"]) for i, mat in enumerate(m.get("materiaux", []))}
         modifs = 0
         for s in m["sommets"]:
@@ -326,7 +390,10 @@ class Modeles:
             if i >= len(vs):
                 continue
             v = vs[i]
-            x, y, z = (max(-32768, min(32767, round(c))) for c in s["pos"])
+            pos = s["pos"]
+            if tuple(s["ref"]) in conv:
+                pos = _appliquer(conv[tuple(s["ref"])], pos)
+            x, y, z = (max(-32768, min(32767, round(c))) for c in pos)
             v[0:3] = [x, y, z]
             if s.get("uv") and s.get("mat") in tailles:
                 tw, th = tailles[s["mat"]]
