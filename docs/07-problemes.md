@@ -32,3 +32,8 @@ Max **4 lignes** par bulle et **~32 caractères** par ligne. L'aperçu surligne 
 
 ### Le bouton « Modifier cette texture » n'ouvre rien ou ouvre une simple visionneuse
 Choisis ton logiciel de dessin par défaut pour les `.png` : clic droit sur un PNG, « Ouvrir avec », puis « Définir par défaut ». Voir [l'installation](01-installer.md).
+
+### J'ai modifié dans Blender, comment j'applique ?
+1. Dans Blender : **Ctrl+S**. C'est ce qui envoie ta modif à SohModder. Tu peux aussi utiliser le bouton **Envoyer au mod** ou **Exporter pour le jeu** dans l'onglet SohModder (touche N).
+2. Dans SohModder : **▶️ Fabriquer et jouer**. Pour une scène créée : **▶️ Tester ma scène**.
+3. Ferme le jeu s'il était déjà ouvert : il ne recharge pas les mods en cours de partie.

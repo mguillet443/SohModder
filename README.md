@@ -11,6 +11,7 @@ Cherche **SohModder** dans le menu des applications, ou double-clique sur `SohMo
 - **💬 Textes :** réécrire les dialogues, avec un aperçu des bulles.
 - **🧊 Modèles 3D :** ouvrir un modèle dans Blender (déjà posé et texturé), le déformer, Ctrl+S, et c'est dans le mod.
 - **🗺️ Scènes :** carte vue du dessus de chaque salle, acteurs à déplacer/ajouter/supprimer, ou en 3D dans Blender (map + acteurs).
+- **✨ Créer une scène :** construis un lieu entier dans Blender (outils sol/mur/escalier, textures du jeu, acteurs, éclairage auto) et teste-le en un clic.
 - **📜 Scripts :** mini-éditeur C++ avec des modèles commentés, coloration, compilation et erreurs cliquables.
 - **▶️ Jouer :** fabriquer le mod et lancer le jeu, ou **lancer en debug** dans n'importe quelle zone, avec l'âge, l'avancement et l'heure voulus.
 

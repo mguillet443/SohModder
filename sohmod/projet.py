@@ -46,7 +46,7 @@ class Projet:
     @staticmethod
     def creer(dossier, soh, sources="", version="pal_1-0"):
         d = Path(dossier).resolve()
-        for sous in ("original", "textures", "textes", "modeles", "scenes", "scripts", "brut"):
+        for sous in ("original", "textures", "textes", "modeles", "scenes", "creations", "scripts", "brut"):
             (d / sous).mkdir(parents=True, exist_ok=True)
         (d / "sohmod.toml").write_text(MODELE_TOML.format(nom=d.name, soh=Path(soh).expanduser().resolve(),
                                                           sources=sources, version=version))
@@ -151,6 +151,8 @@ class Projet:
         # scènes (acteurs déplacés/ajoutés/supprimés, géométrie des salles)
         from . import scenes
         scenes.appliquer_au_mod(self, A, res, avert)
+        from . import creation
+        creation.appliquer_au_mod(self, A, res, avert)
         # ressources brutes
         for f in sorted((self.dossier / "brut").rglob("*")):
             if f.is_file():

@@ -159,6 +159,8 @@ class App(tk.Tk):
         self.filtrer_modeles()
         self.lister_scripts()
         self.charger_scenes()
+        if any((self.projet.dossier / "creations").glob("*/config.json")):
+            self._bouton_tester()
         self._entrees = debug.entrees(self.projet.conf.get("sources_soh") or SOURCES_DEFAUT)
         self.filtrer_entrees()
         self.dire(f"{len(self._liste_textures)} textures, {len(self._msgs_jeu)} dialogues. Prêt.")
@@ -553,6 +555,7 @@ class App(tk.Tk):
         self.cb_couche.bind("<<ComboboxSelected>>", lambda _e: self.choisir_couche())
         ttk.Button(haut, text="🧊 Ouvrir en 3D (Blender)", command=self.scene_blender).pack(side="left", padx=6)
         ttk.Button(haut, text="↩️  Remettre d'origine", command=self.scene_annuler).pack(side="left")
+        ttk.Button(haut, text="✨ Créer une nouvelle scène…", command=self.creer_scene).pack(side="right")
 
         bas = ttk.Frame(f)
         bas.pack(fill="both", expand=True, pady=6)
@@ -897,6 +900,73 @@ class App(tk.Tk):
                                                                      "Effacer tes modifications de cette version de la salle ?"):
             shutil.rmtree(scenes.dossier_couche(self.projet, self._ressource), ignore_errors=True)
             self.choisir_couche()
+
+    # --- création de scènes (Blender)
+    def creer_scene(self):
+        from . import creation
+        fen = tk.Toplevel(self)
+        fen.title("Créer une scène")
+        fen.transient(self)
+        ttk.Label(fen, padding=10, wraplength=460, text=(
+            "Ta scène remplace une salle de test inutilisée du jeu. Tu la construis dans Blender (sol, murs, "
+            "escaliers, textures du jeu, coffres, ennemis…), puis tu la testes en un clic.")).pack()
+        f = ttk.Frame(fen, padding=10)
+        f.pack()
+        ttk.Label(f, text="Nom :").grid(row=0, column=0, sticky="w")
+        v_nom = tk.StringVar(value="Ma scène")
+        ttk.Entry(f, textvariable=v_nom, width=30).grid(row=0, column=1, sticky="w")
+        ttk.Label(f, text="Emplacement :").grid(row=1, column=0, sticky="w")
+        existants = {p.name for p in (self.projet.dossier / "creations").glob("*") if (p / "config.json").exists()}
+        choix = [f"{k}{' (déjà utilisée : la rouvrir)' if k in existants else ''}" for k in creation.EMPLACEMENTS]
+        v_emp = tk.StringVar(value=choix[0])
+        ttk.Combobox(f, textvariable=v_emp, values=choix, state="readonly", width=40).grid(row=1, column=1, sticky="w")
+        ttk.Label(f, text="Ambiance :").grid(row=2, column=0, sticky="w")
+        v_amb = tk.StringVar(value="exterieur")
+        ttk.Radiobutton(f, text="Extérieur (ciel, lumière de la forêt)", value="exterieur", variable=v_amb).grid(row=2, column=1, sticky="w")
+        ttk.Radiobutton(f, text="Intérieur (lumière de maison)", value="interieur", variable=v_amb).grid(row=3, column=1, sticky="w")
+
+        def go():
+            emp = v_emp.get().split()[0]
+            d = self.projet.dossier / "creations" / emp
+            fen.destroy()
+            if not (d / "config.json").exists():
+                self.dire("Préparation de la scène (textures du jeu à disposition)…")
+                creation.preparer(self.projet, emp, v_nom.get(), v_amb.get())
+            self._creation = emp
+            self.ouvrir_creation(emp)
+
+        ttk.Button(fen, text="✨ Créer et ouvrir dans Blender", command=go).pack(pady=8)
+
+    def ouvrir_creation(self, emp):
+        d = self.projet.dossier / "creations" / emp
+        script = str(Path(__file__).resolve().parent / "blender_soh.py")
+        blend = d / "scene.blend"
+        args = [str(blend), "--python", script] if blend.exists() else ["--python", script, "--", "--creer", str(d / "config.json")]
+        blender = shutil.which("blender")
+        cmd = [blender] + args if blender else ["flatpak", "run", "org.blender.Blender"] + args
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.dire("Blender s'ouvre : onglet « SohModder » à droite (touche N). Ctrl+S, puis « Tester ma scène ».")
+        self._bouton_tester()
+
+    def _bouton_tester(self):
+        if getattr(self, "_btn_tester", None):
+            return
+        haut = self.cb_scene.master
+        self._btn_tester = ttk.Button(haut, text="▶️ Tester ma scène", command=self.tester_creation)
+        self._btn_tester.pack(side="right", padx=4)
+
+    def tester_creation(self):
+        from . import creation
+        emps = [p.name for p in (self.projet.dossier / "creations").glob("*") if (p / "creation.json").exists()]
+        if not emps:
+            messagebox.showinfo("Pas encore exportée", "Dans Blender, fais Ctrl+S (ou « Exporter pour le jeu ») d'abord.")
+            return
+        emp = getattr(self, "_creation", None) if getattr(self, "_creation", None) in emps else emps[0]
+        entree = creation.entree_emplacement(self._sources(), emp)
+        debug.preparer(self.projet.soh, entree, self.var_age.get(), debug.NIVEAUX.index(self.var_niveau.get()), 12, True)
+        self.onglets.select(5)
+        self.lancer(True, True, garder_debug=True)
+        self.log(f"🐞 Démarrage dans ta scène « {emp} »")
 
     def scene_blender(self):
         if not getattr(self, "_ressource", None):

@@ -258,3 +258,335 @@ enregistrer()
 f = chemin_json()
 if f and f.endswith(".json") and not bpy.context.scene.get("soh_json"):
     construire(f)
+
+
+# ======================================================================== MODE CRÉATION DE SCÈNE
+def config_creation():
+    sc = bpy.context.scene
+    f = sc.get("soh_creation")
+    return json.load(open(f)) if f and os.path.exists(f) else None
+
+
+def init_creation(fichier_config):
+    """Nouvelle scène vide : un sol, le départ de Link, un repère à la taille de Link."""
+    cfg = json.load(open(fichier_config))
+    for o in list(bpy.data.objects):
+        bpy.data.objects.remove(o, do_unlink=True)
+    sc = bpy.context.scene
+    sc["soh_creation"] = fichier_config
+    # sol de 40 m x 40 m (4000 unités du jeu) avec la première texture d'herbe/terre
+    bpy.ops.mesh.primitive_plane_add(size=40, location=(0, 0, 0))
+    sol = bpy.context.active_object
+    sol.name = "Sol"
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.subdivide(number_cuts=7)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    if cfg.get("texture_sol"):
+        appliquer_image(sol, cfg["texture_sol"], repetitions=16)
+    # départ de Link
+    dep = bpy.data.objects.new("Départ de Link", None)
+    dep.empty_display_type = "SINGLE_ARROW"
+    dep.empty_display_size = 0.6
+    dep.rotation_euler = (math.radians(-90), 0, 0)  # la flèche indique la direction du regard
+    dep["soh_depart"] = True
+    sc.collection.objects.link(dep)
+    ajouter_repere_link()
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(os.path.dirname(fichier_config), "scene.blend"))
+
+
+def ajouter_repere_link():
+    """Cylindre fil de fer de la taille de Link adulte (~0,6 m) : ignoré à l'export (nom commençant par #)."""
+    if "# Taille de Link" in bpy.data.objects:
+        return
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.15, depth=0.6, location=(0.8, 0, 0.3))
+    ob = bpy.context.active_object
+    ob.name = "# Taille de Link"
+    ob.display_type = "WIRE"
+    ob.hide_render = True
+
+
+def appliquer_image(ob, image, repetitions=1):
+    mat = bpy.data.materials.new(os.path.splitext(os.path.basename(image))[0])
+    mat.use_nodes = True
+    nt = mat.node_tree
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = bpy.data.images.load(image, check_existing=True)
+    tex.interpolation = "Closest"
+    bsdf = nt.nodes.get("Principled BSDF")
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    nt.links.new(tex.outputs["Alpha"], bsdf.inputs["Alpha"])
+    ob.data.materials.clear()
+    ob.data.materials.append(mat)
+    if not ob.data.uv_layers:
+        ob.data.uv_layers.new(name="UV")
+    # UV « projection du dessus » mises à l'échelle : la texture se répète proprement
+    bpy.context.view_layer.objects.active = ob
+    ob.select_set(True)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.cube_project(cube_size=max(0.01, 40 / max(1, repetitions)) if repetitions > 1 else 2.0)
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def image_du_materiau(mat):
+    if mat and mat.use_nodes:
+        for n in mat.node_tree.nodes:
+            if n.type == "TEX_IMAGE" and n.image:
+                px = n.image.pixels[3::4] if n.image.has_data or n.image.pixels else []
+                transp = bool(len(px)) and min(px) < 0.5
+                return bpy.path.abspath(n.image.filepath), transp
+    return None, False
+
+
+def exporter_creation():
+    cfg = config_creation()
+    if not cfg:
+        return "Ce fichier n'est pas une création SohModder."
+    import bmesh
+    mats, idx_mat, tris, collision = [], {}, [], []
+    a_collection = "Collision" in bpy.data.collections
+    for ob in bpy.data.objects:
+        if ob.type != "MESH" or ob.name.startswith("#"):
+            continue
+        dep = bpy.context.evaluated_depsgraph_get()
+        me = ob.evaluated_get(dep).to_mesh()
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bmesh.ops.triangulate(bm, faces=bm.faces)
+        uv = bm.loops.layers.uv.active
+        col = bm.loops.layers.color.get("Couleur") or (bm.loops.layers.color.active if bm.loops.layers.color else None)
+        dans_collision = ob.users_collection and any(c.name == "Collision" for c in ob.users_collection)
+        visible = not dans_collision
+        solide = dans_collision or (not a_collection and ob.get("soh_collision", True))
+        for f in bm.faces:
+            pts = [vers_jeu(ob.matrix_world @ l.vert.co) for l in f.loops]
+            if solide:
+                collision.append([list(p) for p in pts])
+            if not visible:
+                continue
+            mat = ob.material_slots[f.material_index].material if ob.material_slots else None
+            img, transp = image_du_materiau(mat)
+            cle = (img, transp)
+            if cle not in idx_mat:
+                idx_mat[cle] = len(mats)
+                mats.append({"image": img, "transparent": transp})
+            sommets = []
+            for l in f.loops:
+                p = vers_jeu(ob.matrix_world @ l.vert.co)
+                s = {"pos": list(p), "uv": list(l[uv].uv) if uv else [0, 0]}
+                if col:
+                    s["col"] = [c * 255 for c in l[col]]
+                sommets.append(s)
+            tris.append({"mat": idx_mat[cle], "sommets": sommets})
+        bm.free()
+        ob.evaluated_get(dep).to_mesh_clear()
+    departs = []
+    for ob in bpy.data.objects:
+        if ob.get("soh_depart"):
+            x, y, z = vers_jeu(ob.matrix_world.translation)
+            from mathutils import Vector
+            f = ob.matrix_world.to_3x3() @ Vector((0, 0, 1))  # la flèche = direction du regard
+            yaw = int(round(math.atan2(f.x, -f.y) / math.pi * 32768))
+            yaw = (yaw + 32768) % 65536 - 32768
+            departs.append({"x": x, "y": y, "z": z, "rx": 0, "ry": yaw, "rz": 0})
+    out = dict(cfg, materiaux=mats, triangles=tris, collision=collision, departs=departs, acteurs=acteurs_actuels())
+    json.dump(out, open(os.path.join(os.path.dirname(sc_creation()), "creation.json"), "w"))
+    avert = []
+    if len(tris) > 6000:
+        avert.append(f"{len(tris)} triangles : c'est beaucoup pour le jeu (vise moins de 4000)")
+    if not departs:
+        avert.append("pas de départ de Link : il apparaîtra en (0,0,0)")
+    return f"Scène exportée : {len(tris)} triangles, {len(collision)} pour les collisions, {len(out['acteurs'])} acteurs." + \
+        (" ⚠ " + " ; ".join(avert) if avert else "") + " Dans SohModder : « Tester ma scène »."
+
+
+def sc_creation():
+    return bpy.context.scene.get("soh_creation")
+
+
+class SOH_OT_ajouter_acteur(bpy.types.Operator):
+    bl_idname = "soh.ajouter_acteur"
+    bl_label = "Ajouter"
+    bl_description = "Ajoute l'acteur choisi à l'emplacement du curseur 3D"
+
+    def execute(self, context):
+        cfg = config_creation()
+        choix = context.scene.soh_preset
+        p = next((p for p in cfg.get("presets", []) if p["nom"] == choix), None)
+        if not p:
+            return {"CANCELLED"}
+        coll = bpy.data.collections.get("Acteurs") or bpy.data.collections.new("Acteurs")
+        if coll.name not in context.scene.collection.children:
+            context.scene.collection.children.link(coll)
+        loc = context.scene.cursor.location
+        a = {"id": p["id"], "params": p["params"], "nom": p["nom"], "x": 0, "y": 0, "z": 0, "rx": 0, "ry": 0, "rz": 0}
+        em = creer_acteur(coll, a, len(coll.objects))
+        em.location = loc
+        return {"FINISHED"}
+
+
+def presets_items(self, context):
+    cfg = config_creation()
+    return [(p["nom"], p["nom"], "") for p in (cfg or {}).get("presets", [])] or [("-", "-", "")]
+
+
+class SOH_OT_depart_ici(bpy.types.Operator):
+    bl_idname = "soh.depart_ici"
+    bl_label = "Départ de Link ici"
+    bl_description = "Déplace le départ de Link au curseur 3D"
+
+    def execute(self, context):
+        for ob in bpy.data.objects:
+            if ob.get("soh_depart"):
+                ob.location = context.scene.cursor.location
+        return {"FINISHED"}
+
+
+class SOH_OT_forme(bpy.types.Operator):
+    bl_idname = "soh.forme"
+    bl_label = "Forme"
+    forme: bpy.props.StringProperty()
+
+    def execute(self, context):
+        loc = context.scene.cursor.location.copy()
+        if self.forme == "sol":
+            bpy.ops.mesh.primitive_plane_add(size=6, location=loc)
+        elif self.forme == "mur":
+            bpy.ops.mesh.primitive_cube_add(size=1, location=(loc.x, loc.y, loc.z + 1.5))
+            bpy.context.active_object.scale = (4, 0.3, 3)
+        elif self.forme == "plateforme":
+            bpy.ops.mesh.primitive_cube_add(size=1, location=(loc.x, loc.y, loc.z + 0.5))
+            bpy.context.active_object.scale = (2, 2, 1)
+        elif self.forme == "escalier":
+            import bmesh
+            from mathutils import Matrix
+            me = bpy.data.meshes.new("Escalier")
+            bm = bmesh.new()
+            for i in range(8):  # 8 marches de 20 cm : Link les monte en marchant
+                bmesh.ops.create_cube(bm, size=1, matrix=Matrix.LocRotScale((0, i * 0.4, (i + 1) * 0.1), None,
+                                                                            (2, 0.4, (i + 1) * 0.2)))
+            bm.to_mesh(me)
+            bm.free()
+            ob = bpy.data.objects.new("Escalier", me)
+            context.scene.collection.objects.link(ob)
+            ob.location = loc
+        elif self.forme == "rampe":
+            bpy.ops.mesh.primitive_plane_add(size=1, location=loc)
+            ob = bpy.context.active_object
+            ob.scale = (2, 4, 1)
+            ob.rotation_euler = (math.radians(20), 0, 0)
+        return {"FINISHED"}
+
+
+class SOH_OT_eclairage(bpy.types.Operator):
+    bl_idname = "soh.eclairage"
+    bl_label = "Éclairage automatique"
+    bl_description = "Calcule les couleurs des sommets (soleil + ombre douce), comme les décors du jeu"
+
+    def execute(self, context):
+        from mathutils import Vector
+        soleil = Vector((0.4, -0.3, 0.85)).normalized()
+        for ob in bpy.data.objects:
+            if ob.type != "MESH" or ob.name.startswith("#"):
+                continue
+            me = ob.data
+            col = me.color_attributes.get("Couleur") or me.color_attributes.new("Couleur", "BYTE_COLOR", "CORNER")
+            rot = ob.matrix_world.to_3x3()
+            for poly in me.polygons:
+                n = (rot @ poly.normal).normalized()
+                lum = 0.45 + 0.55 * max(0.0, n.dot(soleil))
+                hauteur = (ob.matrix_world @ poly.center).z
+                lum *= min(1.0, 0.8 + 0.05 * hauteur)
+                for li in poly.loop_indices:
+                    if col.domain == "CORNER":
+                        col.data[li].color = (lum, lum, lum * 0.95, 1)
+            me.update()
+        return {"FINISHED"}
+
+
+class SOH_OT_texture(bpy.types.Operator):
+    bl_idname = "soh.texture"
+    bl_label = "Texture du jeu…"
+    bl_description = "Applique une image (textures du jeu proposées) à l'objet sélectionné"
+    filepath: bpy.props.StringProperty(subtype="FILE_PATH")
+    filter_glob: bpy.props.StringProperty(default="*.png", options={"HIDDEN"})
+
+    def invoke(self, context, event):
+        cfg = config_creation()
+        if cfg and cfg.get("dossier_textures"):
+            self.filepath = cfg["dossier_textures"] + "/"
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, context):
+        for ob in context.selected_objects:
+            if ob.type == "MESH":
+                appliquer_image(ob, self.filepath, repetitions=4)
+        return {"FINISHED"}
+
+
+class SOH_OT_exporter(bpy.types.Operator):
+    bl_idname = "soh.exporter_creation"
+    bl_label = "Exporter pour le jeu"
+
+    def execute(self, context):
+        self.report({"INFO"}, exporter_creation())
+        return {"FINISHED"}
+
+
+class SOH_PT_creation(bpy.types.Panel):
+    bl_label = "SohModder — Création de scène"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "SohModder"
+
+    @classmethod
+    def poll(cls, context):
+        return bool(context.scene.get("soh_creation"))
+
+    def draw(self, context):
+        l = self.layout
+        b = l.box()
+        b.label(text="Décor (au curseur 3D)", icon="MESH_GRID")
+        r = b.row(align=True)
+        for f, t in (("sol", "Sol"), ("mur", "Mur"), ("plateforme", "Bloc")):
+            r.operator("soh.forme", text=t).forme = f
+        r = b.row(align=True)
+        for f, t in (("escalier", "Escalier"), ("rampe", "Rampe")):
+            r.operator("soh.forme", text=t).forme = f
+        b.operator("soh.texture", icon="IMAGE_DATA")
+        b.operator("soh.eclairage", icon="LIGHT_SUN")
+        b = l.box()
+        b.label(text="Acteurs", icon="OUTLINER_OB_EMPTY")
+        b.prop(context.scene, "soh_preset", text="")
+        b.operator("soh.ajouter_acteur", icon="ADD")
+        b.operator("soh.depart_ici", icon="ARMATURE_DATA")
+        b = l.box()
+        b.operator("soh.exporter_creation", icon="EXPORT")
+        b.label(text="(Ctrl+S exporte aussi)")
+        b.label(text="Collision : tout le décor est solide,")
+        b.label(text="sauf si tu crées une collection « Collision ».")
+
+
+def enregistrer_creation():
+    bpy.types.Scene.soh_preset = bpy.props.EnumProperty(name="Acteur", items=presets_items)
+    for c in (SOH_OT_ajouter_acteur, SOH_OT_depart_ici, SOH_OT_forme, SOH_OT_eclairage, SOH_OT_texture,
+              SOH_OT_exporter, SOH_PT_creation):
+        try:
+            bpy.utils.register_class(c)
+        except ValueError:
+            pass
+
+
+@bpy.app.handlers.persistent
+def apres_sauvegarde_creation(_):
+    if bpy.context.scene.get("soh_creation"):
+        print("[SohModder]", exporter_creation())
+
+
+enregistrer_creation()
+if apres_sauvegarde_creation not in bpy.app.handlers.save_post:
+    bpy.app.handlers.save_post.append(apres_sauvegarde_creation)
+_args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+if len(_args) >= 2 and _args[0] == "--creer" and not bpy.context.scene.get("soh_creation"):
+    init_creation(_args[1])
