@@ -48,6 +48,19 @@ Les autres boutons :
 
 Quand tu as fini : **💾 Enregistrer la scène dans mon mod**, puis onglet Jouer et **Fabriquer**. Le plus rapide pour vérifier, c'est **🐞 Lancer en debug** dans ce lieu.
 
+## Les détails : contenu des coffres, dialogues des personnages
+
+Sous le formulaire, le cadre **Détails** change selon l'acteur choisi :
+- **Coffre :**
+  - **Contenu** : l'objet qu'il donne (rubis, quart de cœur, grappin…) ;
+  - **Type** : petit ou grand coffre, ou qui apparaît quand la salle est vidée ;
+  - **N°** : chaque coffre d'un même lieu doit avoir un numéro différent.
+
+  Clique sur **✔ Appliquer** : les paramètres sont calculés pour toi.
+- **Personnage :** la liste de **tout ce qu'il peut dire** dans le jeu. Double-clique sur une réplique, ou clique sur **✏️ Modifier ce dialogue** : l'onglet Textes s'ouvre directement sur ce dialogue. Réécris-le, **Enregistrer dans mon mod**, puis reviens à l'onglet Scènes.
+
+  Un personnage dit des choses différentes selon le moment de l'histoire : la liste contient toutes ses répliques possibles. Les Kokiris partagent la même liste, et c'est leur **Paramètres** qui choisit laquelle chacun dit.
+
 ## En 3D avec Blender
 
 **🧊 Ouvrir en 3D (Blender)** ouvre la salle complète :

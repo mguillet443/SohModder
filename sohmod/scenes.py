@@ -316,3 +316,64 @@ NOMS_SCENES = {
 
 def nom_scene(s):
     return f"{NOMS_SCENES[s]} ({s})" if s in NOMS_SCENES else s
+
+
+# ------------------------------------------------------------------ détails par type d'acteur
+TYPES_COFFRE = {
+    0: "Grand coffre", 1: "Grand coffre (apparaît quand la salle est vidée)", 2: "Grand coffre décoré (clé du boss)",
+    3: "Grand coffre (tombe quand un interrupteur est activé)", 5: "Petit coffre",
+    7: "Petit coffre (apparaît quand la salle est vidée)", 8: "Petit coffre (tombe avec un interrupteur)",
+    11: "Grand coffre (apparaît avec un interrupteur)",
+}
+
+OBJETS_FR = {
+    "BOMBS_5": "5 bombes", "DEKU_NUTS_5": "5 noix Mojo", "BOMBCHUS_10": "10 missiles teigneux", "BOW": "Arc",
+    "SLINGSHOT": "Lance-pierre", "BOOMERANG": "Boomerang", "HOOKSHOT": "Grappin", "LONGSHOT": "Super grappin",
+    "MAGIC_BEAN": "Haricot magique", "HEART_PIECE": "Quart de cœur", "HEART_CONTAINER": "Réceptacle de cœur",
+    "RUPEE_GREEN": "Rubis vert (1)", "RUPEE_BLUE": "Rubis bleu (5)", "RUPEE_RED": "Rubis rouge (20)",
+    "RUPEE_PURPLE": "Rubis pourpre (50)", "RUPEE_GOLD": "Rubis d'or (200)", "KEY_SMALL": "Petite clé",
+    "KEY_BOSS": "Clé du boss", "MAP": "Carte", "COMPASS": "Boussole", "SWORD_KOKIRI": "Épée Kokiri",
+    "SHIELD_DEKU": "Bouclier Mojo", "SHIELD_HYLIAN": "Bouclier hylien", "SHIELD_MIRROR": "Bouclier miroir",
+    "BOTTLE_EMPTY": "Flacon vide", "LENS_OF_TRUTH": "Monocle de vérité", "HAMMER": "Masse des titans",
+    "BOOTS_IRON": "Bottes de plomb", "BOOTS_HOVER": "Bottes des airs", "TUNIC_GORON": "Tunique Goron",
+    "TUNIC_ZORA": "Tunique Zora", "ARROW_FIRE": "Flèche de feu", "ARROW_ICE": "Flèche de glace",
+    "ARROW_LIGHT": "Flèche de lumière", "DINS_FIRE": "Feu de Din", "FARORES_WIND": "Vent de Farore",
+    "NAYRUS_LOVE": "Amour de Nayru", "OCARINA_FAIRY": "Ocarina des fées", "OCARINA_OF_TIME": "Ocarina du temps",
+    "GOLD_SKULLTULA_TOKEN": "Symbole de Skulltula d'or", "ICE_TRAP": "Piège de glace", "WALLET_ADULT": "Grande bourse",
+}
+
+
+def objets_a_donner(sources):
+    """[(numéro GI, nom affiché)] lu dans z64item.h"""
+    if "gi" not in _TABLES:
+        t = (Path(sources).expanduser() / "soh/include/z64item.h").read_text()
+        debut = t.index("GI_NONE")
+        bloc = t[debut:t.index("}", debut)]
+        out = []
+        for num, nom in re.findall(r"/\* (0x[0-9A-Fa-f]+) \*/\s*GI_(\w+)", bloc):
+            i = int(num, 16)
+            if i == 0 or i > 0x7F or nom.startswith(("MAX", "NONE")):
+                continue
+            out.append((i, f"{OBJETS_FR.get(nom, nom.replace('_', ' ').title())} [0x{i:02X}]"))
+        _TABLES["gi"] = out
+    return _TABLES["gi"]
+
+
+def dialogues_acteur(sources, nom_acteur, ids_existants):
+    """Dialogues que le code de l'acteur peut afficher (numéros 0x.... trouvés dans ses sources)."""
+    cle = ("dlg", nom_acteur)
+    if cle not in _TABLES:
+        src = Path(sources).expanduser() / "soh/src/overlays/actors"
+        dossiers = [d for d in src.iterdir() if d.is_dir() and d.name.lower() == "ovl_" + nom_acteur.lower()]
+        trouves = []
+        for d in dossiers:
+            for f in sorted(d.glob("*.c")):
+                for ligne in f.read_text(errors="replace").splitlines():
+                    if not re.search(r"textId|text|Message|return 0x|case 0x|msg|\{ *0x|, *0x", ligne, re.I):
+                        continue
+                    for m in re.finditer(r"\b0x([0-9A-Fa-f]{4})\b", ligne):
+                        v = int(m.group(1), 16)
+                        if v in ids_existants and v not in trouves and 0x0100 <= v < 0x8000 and v & 0xFF:
+                            trouves.append(v)
+        _TABLES[cle] = sorted(trouves)
+    return _TABLES[cle]

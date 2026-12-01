@@ -72,7 +72,7 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("SohModder — modifier Ship of Harkinian")
-        self.geometry("1150x720")
+        self.geometry("1180x820")
         self.projet = None
         self._images = []
         self._construire()
@@ -360,7 +360,7 @@ class App(tk.Tk):
             if self.var_txt_modif.get() and ident not in self._msgs_mod:
                 continue
             t = self._texte(ident)
-            propre = re.sub(r"\{[^}]*\}", "", t).replace("\n", " ")
+            propre = re.sub(r"\{[^}]*\}", "", t.replace("{NAME}", "Link")).replace("\n", " ")
             if q and q not in propre.lower() and q not in f"{ident:04x}" and q not in f"0x{ident:04x}":
                 continue
             self._txt_affiches.append(ident)
@@ -570,7 +570,7 @@ class App(tk.Tk):
 
         droite = ttk.Frame(bas, padding=(8, 0))
         droite.pack(side="left", fill="y")
-        self.liste_act = tk.Listbox(droite, width=46, height=14, activestyle="none", exportselection=False)
+        self.liste_act = tk.Listbox(droite, width=46, height=7, activestyle="none", exportselection=False)
         self.liste_act.pack(fill="x")
         self.liste_act.bind("<<ListboxSelect>>", lambda _e: self.choisir_acteur(self.liste_act.curselection()[0]
                                                                                  if self.liste_act.curselection() else None))
@@ -591,8 +591,34 @@ class App(tk.Tk):
         ttk.Label(form, foreground="#777", text="(0x…, change la variante :\ncontenu d'un coffre, type de Kokiri…)").grid(
             row=5, column=2, columnspan=2, sticky="w")
         ttk.Button(form, text="✔ Appliquer", command=self.appliquer_acteur).grid(row=6, column=0, columnspan=2, sticky="w", pady=4)
+        self.details = ttk.LabelFrame(droite, text=" Détails ", padding=6)
+        self.details.pack(fill="x")
+        # coffre
+        self.cadre_coffre = ttk.Frame(self.details)
+        ttk.Label(self.cadre_coffre, text="Contenu :").grid(row=0, column=0, sticky="w")
+        self.var_contenu = tk.StringVar()
+        self.cb_contenu = ttk.Combobox(self.cadre_coffre, textvariable=self.var_contenu, width=34, state="readonly")
+        self.cb_contenu.grid(row=0, column=1, sticky="w")
+        ttk.Label(self.cadre_coffre, text="Type :").grid(row=1, column=0, sticky="w")
+        self.var_type_coffre = tk.StringVar()
+        self.cb_type_coffre = ttk.Combobox(self.cadre_coffre, textvariable=self.var_type_coffre, width=34, state="readonly",
+                                           values=[f"{v} [{k}]" for k, v in scenes.TYPES_COFFRE.items()])
+        self.cb_type_coffre.grid(row=1, column=1, sticky="w")
+        ttk.Label(self.cadre_coffre, text="N° (0-31) :").grid(row=2, column=0, sticky="w")
+        self.var_drapeau = tk.StringVar()
+        ttk.Spinbox(self.cadre_coffre, from_=0, to=31, textvariable=self.var_drapeau, width=5).grid(row=2, column=1, sticky="w")
+        ttk.Label(self.cadre_coffre, foreground="#777", text="(chaque coffre d'une scène doit avoir un n° différent,\n"
+                  "sinon en ouvrir un « ouvre » aussi l'autre)").grid(row=3, column=0, columnspan=2, sticky="w")
+        # dialogues
+        self.cadre_dlg = ttk.Frame(self.details)
+        ttk.Label(self.cadre_dlg, text="Ce que ce personnage peut dire (double-clic pour modifier) :").pack(anchor="w")
+        self.liste_dlg = tk.Listbox(self.cadre_dlg, width=46, height=4, activestyle="none")
+        self.liste_dlg.pack(fill="x")
+        self.liste_dlg.bind("<Double-Button-1>", lambda _e: self.modifier_dialogue_acteur())
+        ttk.Button(self.cadre_dlg, text="✏️ Modifier ce dialogue", command=self.modifier_dialogue_acteur).pack(anchor="w", pady=2)
+        self.lbl_rien = ttk.Label(self.details, foreground="#777", text="Rien de plus à régler pour cet acteur.")
         b = ttk.Frame(droite)
-        b.pack(fill="x")
+        b.pack(fill="x", pady=(6, 0))
         ttk.Button(b, text="➕ Dupliquer", command=self.dupliquer_acteur).pack(side="left")
         ttk.Button(b, text="🗑️ Supprimer", command=self.supprimer_acteur).pack(side="left", padx=4)
         ttk.Button(droite, text="💾 Enregistrer la scène dans mon mod", command=self.enregistrer_scene).pack(fill="x", pady=8)
@@ -766,8 +792,51 @@ class App(tk.Tk):
             self.var_act[k].set(str(round(a[k])))
         self.var_act["rot"].set(str(round((a["ry"] & 0xFFFF) * 360 / 65536)))
         self.var_act["params"].set(f"0x{a['params']:04X}")
+        self.remplir_details(nom, a)
         self.lister_acteurs()
         self.dessiner_carte()
+
+    def remplir_details(self, nom, a):
+        for w in (self.cadre_coffre, self.cadre_dlg, self.lbl_rien):
+            w.pack_forget()
+        if nom == "EN_BOX":
+            gi = scenes.objets_a_donner(self._sources())
+            self.cb_contenu["values"] = [n for _, n in gi]
+            item = (a["params"] >> 5) & 0x7F
+            self.var_contenu.set(next((n for i, n in gi if i == item), f"[0x{item:02X}]"))
+            t = (a["params"] >> 12) & 0xF
+            self.var_type_coffre.set(f"{scenes.TYPES_COFFRE.get(t, 'Type ' + str(t))} [{t}]")
+            self.var_drapeau.set(str(a["params"] & 0x1F))
+            self.cadre_coffre.pack(fill="x")
+            return
+        ids = set(self._msgs_jeu) | set(self._msgs_mod) if hasattr(self, "_msgs_jeu") else set()
+        dlg = scenes.dialogues_acteur(self._sources(), nom, ids) if nom else []
+        self._dlg_acteur = dlg
+        if dlg:
+            self.liste_dlg.delete(0, "end")
+            for i in dlg:
+                t = re.sub(r"\{[^}]*\}", "", self._texte(i).replace("{NAME}", "Link")).replace("\n", " ")
+                self.liste_dlg.insert("end", f"{'★' if i in self._msgs_mod else ' '} {i:04X}  {t[:44]}")
+            self.cadre_dlg.pack(fill="x")
+        else:
+            self.lbl_rien.pack(anchor="w")
+
+    def modifier_dialogue_acteur(self):
+        sel = self.liste_dlg.curselection()
+        if not sel:
+            return
+        ident = self._dlg_acteur[sel[0]]
+        self.onglets.select(1)  # onglet Textes
+        self.var_txt.set(f"{ident:04x}")
+        self.var_txt_modif.set(False)
+        self.filtrer_textes()
+        if ident in self._txt_affiches:
+            k = self._txt_affiches.index(ident)
+            self.liste_txt.selection_clear(0, "end")
+            self.liste_txt.selection_set(k)
+            self.liste_txt.see(k)
+            self.voir_texte()
+        self.dire(f"Dialogue 0x{ident:04X} : modifie-le puis « Enregistrer dans mon mod », et reviens à l'onglet Scènes.")
 
     def appliquer_acteur(self):
         if self._sel is None:
@@ -782,6 +851,11 @@ class App(tk.Tk):
             ry = round(float(self.var_act["rot"].get()) * 65536 / 360) & 0xFFFF
             a["ry"] = ry - 0x10000 if ry >= 0x8000 else ry
             a["params"] = int(self.var_act["params"].get(), 0) & 0xFFFF
+            if scenes.table_acteurs(self._sources())[0].get(a["id"]) == "EN_BOX" and self.var_contenu.get():
+                item = int(re.search(r"\[0x([0-9A-Fa-f]+)\]", self.var_contenu.get()).group(1), 16)
+                typ = int(re.search(r"\[(\d+)\]", self.var_type_coffre.get()).group(1))
+                a["params"] = (typ << 12) | (item << 5) | (int(self.var_drapeau.get()) & 0x1F)
+                self.var_act["params"].set(f"0x{a['params']:04X}")
         except ValueError as e:
             messagebox.showerror("Valeur invalide", str(e))
             return
