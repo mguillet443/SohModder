@@ -124,6 +124,9 @@ def preparer_remplacement(source, destination, frequence_cible):
     if sr != frequence_cible:
         f = Fraction(frequence_cible, sr).limit_denominator(1000)
         x = resample_poly(x, f.numerator, f.denominator)
+    fort = np.flatnonzero(np.abs(x) > 0.02 * (np.abs(x).max() or 1))
+    if len(fort):  # enlève les blancs au début et à la fin (sinon le son arrive en retard)
+        x = x[max(0, fort[0] - int(0.005 * sr)):fort[-1] + int(0.03 * sr)]
     crete = np.abs(x).max() or 1
     x = x / crete * 0.9
     pcm = (np.clip(x, -1, 1) * 32767).astype("<i2")
