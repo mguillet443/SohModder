@@ -5,6 +5,8 @@
       original/                ce que tu extrais du jeu pour t'en inspirer (jamais empaqueté)
       textures/<chemin>.<format>.png    textures modifiées (même chemin que la ressource du jeu)
       textes/<langue>.txt      textes modifiés (seuls les messages présents remplacent ceux du jeu)
+      modeles/<objet>/<modèle>/  modèles 3D ouverts dans Blender (modele.json, .blend, modele.modif.json)
+      scripts/*.cpp            scripts C++ compilés dans SoH
       brut/<chemin>            ressources déjà au format SoH, copiées telles quelles (avancé)
 """
 import re
@@ -44,7 +46,7 @@ class Projet:
     @staticmethod
     def creer(dossier, soh, sources="", version="pal_1-0"):
         d = Path(dossier).resolve()
-        for sous in ("original", "textures", "textes", "brut"):
+        for sous in ("original", "textures", "textes", "modeles", "scripts", "brut"):
             (d / sous).mkdir(parents=True, exist_ok=True)
         (d / "sohmod.toml").write_text(MODELE_TOML.format(nom=d.name, soh=Path(soh).expanduser().resolve(),
                                                           sources=sources, version=version))
@@ -138,6 +140,14 @@ class Projet:
                     ordre.append(m[0])
                 base[m[0]] = m
             res[chemin] = textes.ecrire_ressource([base[i] for i in ordre])
+        # modèles 3D modifiés dans Blender (modeles/**/modele.modif.json)
+        modifs = sorted((self.dossier / "modeles").rglob("modele.modif.json"))
+        if modifs:
+            from .modeles import Modeles
+            M = Modeles(A, infos)
+            for f in modifs:
+                n = M.appliquer(f, res)
+                avert.append(f"modèle 3D {f.parent.relative_to(self.dossier / 'modeles')} : {n} sommets appliqués")
         # ressources brutes
         for f in sorted((self.dossier / "brut").rglob("*")):
             if f.is_file():

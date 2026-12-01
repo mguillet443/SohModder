@@ -22,13 +22,15 @@ Au premier lancement, SohModder te propose de créer un mod :
 1. Choisis (ou crée) un **dossier vide**, par exemple `~/Mods/mon_premier_mod`. Le nom du dossier devient le nom du mod.
 2. SohModder cherche Ship of Harkinian tout seul. S'il ne le trouve pas, il te demande le dossier qui contient `soh.elf`.
 
-La fenêtre a ensuite trois onglets :
+La fenêtre a ensuite cinq onglets :
 
 | Onglet | Pour quoi faire |
 |---|---|
 | 🎨 **Textures** | chercher une image du jeu, la voir, la redessiner |
 | 💬 **Textes** | chercher un dialogue, le réécrire avec un aperçu de la bulle |
-| ▶️ **Jouer** | vérifier le mod, le fabriquer, lancer le jeu |
+| 🧊 **Modèles 3D** | ouvrir un personnage ou un objet dans Blender et le déformer |
+| 📜 **Scripts** | mini-éditeur pour changer le comportement du jeu (C++) |
+| ▶️ **Jouer** | vérifier, fabriquer, lancer le jeu, ou **lancer en debug** à l'endroit de ton choix |
 
 SohModder rouvre automatiquement ton dernier mod la fois suivante.
 

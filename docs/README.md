@@ -1,6 +1,6 @@
 # Modder Ship of Harkinian — tutos
 
-SohModder te permet de modifier les **textures** (images) et les **dialogues** d'Ocarina of Time dans Ship of Harkinian, sans taper une seule commande. Ton mod est un dossier sur ton PC. Un bouton le transforme en fichier `.o2r`, que SoH charge au démarrage.
+SohModder te permet de modifier les **textures** (images), les **dialogues**, les **modèles 3D** (avec Blender) et le **comportement du jeu** (scripts) d'Ocarina of Time dans Ship of Harkinian, sans taper une seule commande. Ton mod est un dossier sur ton PC. Un bouton le transforme en fichier `.o2r`, que SoH charge au démarrage.
 
 ## Par où commencer
 
@@ -11,6 +11,9 @@ SohModder te permet de modifier les **textures** (images) et les **dialogues** d
 5. [Tous les codes des dialogues](05-codes-texte.md) : couleurs, boutons, choix, nom du joueur…
 6. [Partager ton mod](06-partager.md)
 7. [Problèmes fréquents](07-problemes.md)
+8. [Tuto : déformer un modèle 3D dans Blender](08-modeles-3d.md) (15 min)
+9. [Tuto : écrire un script (changer le comportement du jeu)](09-scripts.md) (15 min)
+10. [Tester vite : le lancement en debug](10-debug.md) (démarrer n'importe où, avec l'équipement voulu)
 
 ## Le principe en 30 secondes
 

@@ -9,7 +9,9 @@ et l'installe dans `SoH/mods/`.
 Cherche **SohModder** dans le menu des applications, ou double-clique sur `SohModder.sh`. Tout se fait avec des boutons :
 - **🎨 Textures :** chercher une image, la voir, la redessiner.
 - **💬 Textes :** réécrire les dialogues, avec un aperçu des bulles.
-- **▶️ Jouer :** fabriquer le mod et lancer le jeu.
+- **🧊 Modèles 3D :** ouvrir un modèle dans Blender (déjà posé et texturé), le déformer, Ctrl+S, et c'est dans le mod.
+- **📜 Scripts :** mini-éditeur C++ avec des modèles commentés, coloration, compilation et erreurs cliquables.
+- **▶️ Jouer :** fabriquer le mod et lancer le jeu, ou **lancer en debug** dans n'importe quelle zone, avec l'âge, l'avancement et l'heure voulus.
 
 👉 **Tutos pas à pas : [docs/README.md](docs/README.md)**, aussi accessibles avec le bouton « 📖 Tutos et aide » de l'application.
 
@@ -77,10 +79,9 @@ Bulle suivante, avec le prénom du joueur : {NAME}
 
 Tout fichier placé dans `brut/<chemin>` est copié tel quel dans le mod. C'est utile pour une ressource déjà au format SoH.
 
-## À venir
+## Limites actuelles et idées
 
-- [ ] Scènes : placer, retirer et déplacer des acteurs (PNJ, coffres, ennemis), changer les entrées
-- [ ] Meshes : aller-retour avec Blender (export glTF/OBJ, réimport en display lists)
-- [ ] Scripts : petits comportements en C++ (hooks de SoH) générés et compilés automatiquement
+- [x] Modèles 3D : on peut déplacer les sommets existants (pas en ajouter ni en supprimer).
+- [ ] Scènes : placer, retirer et déplacer des acteurs (PNJ, coffres, ennemis)
+- [ ] Ajouter de la géométrie (réécrire les display lists)
 - [ ] Sons et musiques
-- [ ] Interface graphique
