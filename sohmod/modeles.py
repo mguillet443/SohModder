@@ -86,7 +86,8 @@ def lire_membre(data):
     tx, ty, tz = struct.unpack_from("<hhh", data, k)
     k += 6
     ienf, ifrere = struct.unpack_from("<BB", data, k)
-    return {"dl": dl or dl2, "pos": (tx, ty, tz), "enfant": ienf, "frere": ifrere}
+    return {"dl": dl or dl2, "dl_loin": dl2 if dl and dl2 and dl2 != dl else None,
+            "pos": (tx, ty, tz), "enfant": ienf, "frere": ifrere}
 
 
 def lire_squelette(data):
@@ -159,6 +160,9 @@ def pose_animation(data, archive, nb_membres):
     return [tuple(_s16(vals[j]) if j < nv else 0 for j in t) for t in idx]
 
 
+GEOMETRIE = {0x01, 0x32, 0x05, 0x06, 0x07, 0x02, 0x03}  # sommets, triangles, modif/cull de sommets
+
+
 class Modeles:
     def __init__(self, archive, infos_textures=None):
         self.A = archive
@@ -205,6 +209,7 @@ class Modeles:
         tampon = [None] * 64
         texture, texture_prec, eclaire = None, None, True
         tris_depuis_image = True
+        bloc, en_geo = 0, False  # bloc = morceau « réglages de rendu + triangles » de la display list
         matrice = None
         etendus = {0x20, 0x31, 0x32, 0x33, 0x35, 0x36, 0x38}
         while k + 8 <= len(data):
@@ -217,6 +222,8 @@ class Modeles:
                 k += 8
             if op == 0xDF:  # G_ENDDL
                 break
+            if en_geo and op not in GEOMETRIE and not (op == 0xDA and (w1 >> 24) == 0x0D):
+                bloc, en_geo = bloc + 1, False
             if op == 0xDA and (w1 >> 24) == 0x0D:  # G_MTX : matrice d'un membre (squelettes « flex »)
                 matrice = ((w1 - 1) & 0xFFFFFF) // 0x40 if w1 & 1 else (w1 & 0xFFFFFF) // 0x40
             if op == 0x32 and suite:  # G_VTX_OTR_HASH
@@ -251,10 +258,11 @@ class Modeles:
                 if op != 0x05:
                     tris.append(((w1 >> 16) & 0xFF, (w1 >> 8) & 0xFF, w1 & 0xFF))
                 tris_depuis_image = True
+                en_geo = True
                 for t in tris:
                     sommets = [tampon[i // 2] for i in t]
                     if all(sommets):
-                        sortie.append((texture, sommets, eclaire))
+                        sortie.append((texture, sommets, eclaire, (dl, bloc)))
         return sortie
 
     # ---------------------------------------------------------------- export
@@ -264,6 +272,7 @@ class Modeles:
         dossier.mkdir(parents=True, exist_ok=True)
         e = self.A.entete(ressource)
         parties = []  # (nom, position, display list)
+        self._loin = {}
         if e and e.nom_type == "Skeleton":
             membres = lire_squelette(self.A.lire(ressource))
             infos = [lire_membre(self.A.lire(m)) if m in self.A else None for m in membres]
@@ -284,6 +293,8 @@ class Modeles:
             for m, info, mt in zip(membres, infos, mats):
                 if info and info["dl"]:
                     parties.append((m.split("/")[-1], mt or [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], info["dl"]))
+                    if info.get("dl_loin"):
+                        self._loin[info["dl"]] = info["dl_loin"]
         else:
             parties.append((ressource.split("/")[-1], [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], ressource))
 
@@ -295,13 +306,13 @@ class Modeles:
         dossier.mkdir(parents=True, exist_ok=True)
         cache_sommets, mats, objets = {}, {}, []
         mats_dl = [m for _, m, _ in parties]  # matrice n = n-ième membre qui a un modèle (ordre de dessin)
-        for nom, matrice, dl in parties:
+        for num, (nom, matrice, dl) in enumerate(parties):
             matrice_obj = matrice
             tris = self.triangles(dl)
             if not tris:
                 continue
             index, sommets, faces = {}, [], []
-            for tex, refs, eclaire in tris:
+            for tex, refs, eclaire, (dl_source, bloc) in tris:
                 if tex not in mats:
                     mats[tex] = self._exporter_texture(tex, dossier, len(mats))
                 f = []
@@ -325,11 +336,13 @@ class Modeles:
                             pos = _appliquer(vers_obj, pos)
                             conv = _mat_mul(_inverse(mats_dl[k]), matrice_obj)  # pour revenir aux coordonnées du jeu
                         sommets.append({"ref": [chemin, i], "pos": pos, "uv": [v[4] / 32 / tw, 1 - v[5] / 32 / th],
-                                        "col": None if eclaire else v[6:10], "conv": conv})
+                                        "col": None if eclaire else v[6:10], "conv": conv,
+                                        "mtx": k if conv is not None else None})
                     f.append(index[ref])
                 if len(f) == 3:
-                    faces.append(f + [mats[tex]["id"]])
-            objets.append({"nom": nom, "matrice": matrice, "sommets": sommets, "faces": faces})
+                    faces.append(f + [mats[tex]["id"], bloc if dl_source == dl else -1])
+            objets.append({"nom": nom, "matrice": matrice, "sommets": sommets, "faces": faces, "dl": dl,
+                           "dl_loin": getattr(self, "_loin", {}).get(dl), "mtx_propre": num})
         modele = dict(extra, objets=objets, materiaux=sorted(mats.values(), key=lambda m: m["id"]))
         (dossier / "modele.json").write_text(json.dumps(modele))
         return dossier / "modele.json", sum(len(o["sommets"]) for o in objets)
@@ -428,4 +441,199 @@ class Modeles:
                 v[6:10] = [max(0, min(255, round(c))) for c in s["col"]]
             ressources[chemin] = ecrire_sommets(vs, ressources[chemin])
             modifs += 1
+        # morceaux redessinés (sommets ajoutés/supprimés) : display list réécrite
+        self.redessines = 0
+        for dl, libre in m.get("libres", {}).items():
+            if dl in self.A:
+                regenerer_dl(self, dl, libre, ressources)
+                self.redessines += 1
         return modifs
+
+
+# ======================================================================== géométrie libre
+def _commandes(data):
+    """display list SoH -> [(op, w0, w1, suite, octets bruts)], début des commandes"""
+    k = TAILLE_ENTETE + 1
+    while k % 8:
+        k += 1
+    debut, out = k, []
+    etendus = {0x20, 0x31, 0x32, 0x33, 0x35, 0x36, 0x38}
+    while k + 8 <= len(data):
+        w0, w1 = struct.unpack_from("<II", data, k)
+        op = w0 >> 24
+        n = 16 if op in etendus else 8
+        suite = struct.unpack_from("<II", data, k + 8) if n == 16 else None
+        out.append((op, w0, w1, suite, data[k:k + n]))
+        k += n
+        if op == 0xDF:
+            break
+    return out, debut
+
+
+def regenerer_dl(M, dl, libre, res):
+    """Réécrit entièrement une display list à partir de triangles venus de Blender (sommets ajoutés/supprimés).
+    On garde les réglages de rendu d'origine (textures, couleurs, éclairage, tunique...) bloc par bloc,
+    seule la géométrie est remplacée. libre = {"tris": [...], "mtx_propre": n ou None}"""
+    from .creation import charger_texture, preparer_texture, Ecrivain
+    A = M.A
+    data = A.lire(dl)
+    cmds, debut = _commandes(data)
+    # 1. découpe en blocs « réglages + géométrie », avec la texture/l'éclairage de chaque bloc (comme triangles())
+    blocs = [{"etat": bytearray(), "tex": None, "eclaire": None, "geo": False}]
+    texture, texture_prec, eclaire, depuis_image = None, None, True, True
+    for op, w0, w1, suite, brut in cmds:
+        if op == 0xDF:
+            break
+        geo = op in GEOMETRIE or (op == 0xDA and (w1 >> 24) == 0x0D)
+        if geo:
+            if op in (0x05, 0x06, 0x07):
+                b = blocs[-1]
+                if not b["geo"]:
+                    b.update(tex=texture, eclaire=eclaire, geo=True)
+                depuis_image = True
+            continue
+        if blocs[-1]["geo"]:
+            blocs.append({"etat": bytearray(), "tex": None, "eclaire": None, "geo": False})
+        if op == 0x31 and suite:
+            sous = M.par_hash.get((suite[0] << 32) | suite[1])
+            if sous and M.triangles(sous):
+                continue  # sa géométrie fait partie de nos triangles : on n'appelle plus l'ancienne
+        if op == 0x20 and suite:
+            if depuis_image or texture is None:
+                texture_prec, texture = texture, M.par_hash.get((suite[0] << 32) | suite[1])
+                depuis_image = False
+        elif op == 0xFD:
+            texture_prec, texture = texture, M.texture_dynamique(dl, w1 >> 24)
+            depuis_image = False
+        elif op == 0xF0:
+            texture = texture_prec
+        elif op == 0xD9:
+            if (~w0 & 0xFFFFFF) & 0x00020000:
+                eclaire = False
+            if w1 & 0x00020000:
+                eclaire = True
+        blocs[-1]["etat"] += brut
+
+    # 2. chaque triangle retourne dans son bloc d'origine (ou un bloc avec la même texture, ou un bloc neuf)
+    par_bloc, neufs = {}, {}
+    for t in libre["tris"]:
+        b = t.get("bloc", -1)
+        if not (0 <= b < len(blocs) and blocs[b]["geo"]):
+            b = next((i for i, x in enumerate(blocs) if x["geo"] and x["tex"] == (t.get("tex") or None)
+                      and x["eclaire"] == (t["sommets"][0].get("col") is None)), None)
+            if b is None:
+                b = next((i for i, x in enumerate(blocs) if x["geo"] and x["tex"] == (t.get("tex") or None)), None)
+        if b is None:
+            neufs.setdefault(t.get("image") or t.get("tex") or "", []).append(t)
+        else:
+            par_bloc.setdefault(b, []).append(t)
+
+    taille_tex = {}
+
+    def taille(tex):
+        if tex not in taille_tex:
+            taille_tex[tex] = tuple(textures.lire_ressource(A.lire(tex))[1:3]) if tex and tex in A else (32, 32)
+        return taille_tex[tex]
+
+    vtx_chemin = f"{dl}_sohmod_Vtx"
+    sommets_tous = []
+    propre = libre.get("mtx_propre")
+    flex = any(s.get("mtx") is not None for t in libre["tris"] for s in t["sommets"])
+    e = Ecrivain()
+    etat = {"mtx": propre}
+
+    def geometrie(tris, tw, th, eclaire):
+        def cle(s):
+            return (tuple(round(c) for c in s["pos"]), tuple(round(c, 5) for c in (s.get("uv") or (0, 0))),
+                    tuple(s.get("col") or ()), tuple(round(c, 3) for c in (s.get("nrm") or ())), s.get("mtx"))
+
+        def vider(paquet):
+            uniques = {}
+            for t in paquet:
+                for s in t["sommets"]:
+                    uniques.setdefault(cle(s), s)
+            groupes = {}
+            for k, s in uniques.items():
+                groupes.setdefault(s.get("mtx") if flex else None, []).append(k)
+            ordre = sorted(groupes, key=lambda m: (m is None or m == propre, m if m is not None else -1))
+            place, slot = {}, 0
+            for m in ordre:
+                cles = groupes[m]
+                cible = propre if m is None else m
+                if flex and cible is not None and etat["mtx"] != cible:
+                    e.cmd(0xDA380003, 0x0D000000 + cible * 0x40 + 1)
+                    etat["mtx"] = cible
+                depart = len(sommets_tous)
+                for k in cles:
+                    s = uniques[k]
+                    x, y, z = (max(-32768, min(32767, int(round(c)))) for c in s["pos"])
+                    u, v = s.get("uv") or (0, 0)
+                    su = max(-32768, min(32767, int(round(u * tw * 32))))
+                    sv = max(-32768, min(32767, int(round((1 - v) * th * 32))))
+                    if eclaire:
+                        n = s.get("nrm") or (0, 1, 0)
+                        c4 = [int(round(max(-1, min(1, c)) * 127)) & 0xFF for c in n] + [255]
+                    else:
+                        c4 = [max(0, min(255, int(round(c)))) for c in (s.get("col") or (255, 255, 255, 255))]
+                    sommets_tous.append((x, y, z, 0, su, sv, *c4))
+                    place[k] = slot
+                    slot += 1
+                nb = len(cles)
+                v0 = slot - nb
+                e.cmd_hash(0x32000000 | (nb << 12) | ((v0 + nb) << 1), depart * 16, vtx_chemin)
+            idx = [[place[cle(s)] * 2 for s in t["sommets"]] for t in paquet]
+            for j in range(0, len(idx), 2):
+                a = (idx[j][0] << 16) | (idx[j][1] << 8) | idx[j][2]
+                if j + 1 < len(idx):
+                    b = (idx[j + 1][0] << 16) | (idx[j + 1][1] << 8) | idx[j + 1][2]
+                    e.cmd(0x06000000 | a, b)
+                else:
+                    e.cmd(0x05000000 | a, 0)
+
+        paquet, vus = [], set()
+        for t in tris:
+            nouveaux = {cle(s) for s in t["sommets"]} - vus
+            if len(vus) + len(nouveaux) > 32:
+                vider(paquet)
+                paquet, vus = [], set()
+                nouveaux = {cle(s) for s in t["sommets"]}
+            paquet.append(t)
+            vus |= nouveaux
+        if paquet:
+            vider(paquet)
+
+    for i, b in enumerate(blocs):
+        e.b += b["etat"]
+        if i in par_bloc:
+            tw, th = taille(b["tex"])
+            geometrie(par_bloc[i], tw, th, bool(b["eclaire"]))
+    # textures ajoutées dans Blender (nouvelle image) : bloc neuf, rgba16
+    for n, (cle_tex, tris) in enumerate(neufs.items()):
+        eclaire = tris[0]["sommets"][0].get("col") is None
+        img = tris[0].get("image")
+        if img and Path(img).exists():
+            w, h, brut = preparer_texture(img)
+            chemin = f"{dl}_sohmod_Tex_{n}"
+            res[chemin] = textures.ressource("rgba16", w, h, brut)
+            charger_texture(e, chemin, w, h, False)
+        else:
+            from .creation import CC_SHADE
+            w, h = taille(tris[0].get("tex"))
+            e.cmd(0xE7000000)
+            e.cmd(0xE3001001, 0)
+            e.cmd(0xD7000000, 0)
+            e.cmd(*CC_SHADE)
+            e.cmd(0xE200001C, 0xC8112078)
+        e.cmd(0xD9000000, 0x00230405 if eclaire else 0x00210405)
+        geometrie(tris, w, h, eclaire)
+    if flex and propre is not None and etat["mtx"] != propre:
+        e.cmd(0xDA380003, 0x0D000000 + propre * 0x40 + 1)
+    e.cmd(0xE7000000)
+    e.cmd(0xDF000000)
+    octets = data[:debut] + bytes(e.b)
+    res[dl] = octets
+    if libre.get("dl_loin"):
+        res[libre["dl_loin"]] = octets  # version « de loin » (LOD) : la même, sinon l'ancien modèle revient au loin
+    res[vtx_chemin] = Entete(CODES["Vertex"]).octets() + struct.pack("<I", len(sommets_tous)) + \
+        b"".join(struct.pack("<hhhHhhBBBB", *v) for v in sommets_tous)
+    return len(libre["tris"]), len(sommets_tous)

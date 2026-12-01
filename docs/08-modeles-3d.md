@@ -30,9 +30,23 @@ Les autres outils utiles :
 - **R** (*Rotate*) : tourner.
 - Mode Sculpt : déformer à la main.
 
-### La règle d'or
+### Ajouter, supprimer, redessiner : tout est permis
 
-**Tu peux déplacer les sommets, mais pas en ajouter ni en supprimer.** Les outils qui créent de la géométrie (extruder, subdiviser, supprimer…) ne seront pas pris en compte. Le jeu dessine ses modèles avec une liste fixe de triangles.
+Tu peux aussi **créer et supprimer de la géométrie** : extruder (**E**), subdiviser, couper (**K**),
+supprimer (**X**), boucher un trou (**F**)… Exemple : sélectionne le bout du bonnet de Link, **E** puis tire :
+un bonnet de 2 mètres.
+
+Comment ça marche : chaque morceau (un objet dans Blender = un membre du personnage) dont la géométrie change
+est **redessiné en entier** pour le jeu, avec ses textures et ses couleurs d'origine (tunique comprise).
+Il reste attaché à son membre : **il suit les animations du jeu tout seul**.
+
+- Reste dans le bon objet : ce que tu ajoutes au bonnet bouge avec la tête. Pour qu'un ajout suive le bras,
+  fais-le dans l'objet du bras.
+- Les sommets des jointures (coudes, genoux…) gardent leur articulation. Les nouveaux sommets créés à partir d'eux
+  (extrusion) aussi.
+- Tu peux mettre **ta propre image** sur un matériau, ou un nouveau matériau avec une image : elle est ajoutée au jeu
+  (réduite à 64×64 maximum, limite de la N64).
+- Pas plus de quelques milliers de triangles par personnage : la N64 (et donc le jeu) n'aime pas trop.
 
 Tu peux aussi :
 - modifier les **UV** (onglet *UV Editing*) : déplacer la texture sur le modèle ;
@@ -40,7 +54,7 @@ Tu peux aussi :
 
 ## Étape 3 : envoyer au mod
 
-Fais **Ctrl+S**, c'est tout. SohModder enregistre seulement les sommets que tu as modifiés.
+Fais **Ctrl+S**, c'est tout. SohModder enregistre les sommets déplacés et les morceaux redessinés.
 
 Tu peux aussi utiliser le bouton **Envoyer au mod** : touche **N** dans la vue 3D, puis onglet *SohModder* à droite.
 
@@ -50,7 +64,7 @@ Dans SohModder, le modèle prend une ★ dans la liste.
 
 Onglet **▶️ Jouer**, puis **Fabriquer et jouer**. Link a une grosse tête. 🎉
 
-Le journal affiche `modèle 3D … : N sommets appliqués`.
+Le journal affiche `modèle 3D … : N sommets déplacés, M morceau(x) redessiné(s)`.
 
 ## Revenir en arrière
 

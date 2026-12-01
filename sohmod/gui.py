@@ -553,8 +553,10 @@ class App(tk.Tk):
             "Dans Blender : Tab pour passer en mode Édition, puis déplace, agrandis, déforme les sommets "
             "(G, S, R), change les UV ou peins les couleurs. Ctrl+S envoie les changements au mod "
             "(ou bouton « Envoyer au mod » dans l'onglet SohModder, touche N).\n\n"
-            "⚠️ On peut modifier les sommets existants, mais pas en ajouter ni en supprimer : "
-            "garde le même nombre de sommets. Les zones blanches sont colorées par le jeu (tunique, etc.).")
+            "Tu peux tout faire : déplacer, ajouter (E pour extruder, subdiviser…), supprimer, changer les UV "
+            "ou mettre ta propre image sur un matériau. Les morceaux dont tu changes la géométrie sont redessinés "
+            "en entier ; ils restent attachés à leur membre et suivent donc les animations du jeu.\n"
+            "Les zones blanches sont colorées par le jeu (tunique, etc.).")
         ).pack(anchor="w")
         self.lbl_mod3d = ttk.Label(droite, wraplength=520)
         self.lbl_mod3d.pack(anchor="w", pady=10)
@@ -585,6 +587,11 @@ class App(tk.Tk):
         blend = d / "modele.blend"
         script = str(Path(__file__).resolve().parent / "blender_soh.py")
         if blend.exists():
+            j = d / "modele.json"
+            if j.exists() and '"dl"' not in j.read_text()[:200000]:
+                # modèle ouvert avec une ancienne version : on complète ses infos pour la géométrie libre
+                from .modeles import Modeles
+                Modeles(self.projet.archive, self.projet.infos_textures).exporter(nom, d)
             args = [str(blend), "--python", script]
         else:
             self.dire("Extraction du modèle…")
@@ -879,7 +886,8 @@ class App(tk.Tk):
         M = Modeles(self.projet.archive)
         cache, tris = {}, []
         for dl in dls:
-            for _, refs, _ in M.triangles(dl):
+            for _t in M.triangles(dl):
+                refs = _t[1]
                 pts = []
                 for chemin, i, _m in refs:
                     if chemin not in cache:
@@ -1246,6 +1254,11 @@ class App(tk.Tk):
             # (les acteurs sont gardés dans acteurs.json, la géométrie modifiée dans modele.modif.json)
             blend.unlink()
         if blend.exists():
+            j = d / "modele.json"
+            if j.exists() and '"dl"' not in j.read_text()[:200000]:
+                # modèle ouvert avec une ancienne version : on complète ses infos pour la géométrie libre
+                from .modeles import Modeles
+                Modeles(self.projet.archive, self.projet.infos_textures).exporter(nom, d)
             args = [str(blend), "--python", script]
         else:
             from .modeles import Modeles

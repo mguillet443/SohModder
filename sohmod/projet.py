@@ -193,7 +193,9 @@ class Projet:
             M = Modeles(A, infos)
             for f in modifs:
                 n = M.appliquer(f, res)
-                avert.append(f"modèle 3D {f.parent.relative_to(self.dossier / 'modeles')} : {n} sommets appliqués")
+                r = getattr(M, "redessines", 0)
+                avert.append(f"modèle 3D {f.parent.relative_to(self.dossier / 'modeles')} : {n} sommets déplacés"
+                             + (f", {r} morceau(x) redessiné(s)" if r else ""))
         # scènes (acteurs déplacés/ajoutés/supprimés, géométrie des salles)
         from . import scenes
         scenes.appliquer_au_mod(self, A, res, avert)

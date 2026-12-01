@@ -4,8 +4,8 @@
 - Ajoute un onglet « SohModder » dans le panneau latéral (touche N) avec le bouton « Envoyer au mod ».
 - Ctrl+S envoie aussi au mod automatiquement.
 
-Règle : on peut DÉPLACER les sommets, les UV et les couleurs, mais pas en ajouter ni en supprimer
-(les sommets ajoutés sont ignorés).
+On peut tout modifier : déplacer, ajouter ou supprimer des sommets/faces, UV, couleurs, images.
+Si la géométrie d'un morceau change, sa display list est réécrite en entier (geometrie_libre).
 """
 import json
 import os
@@ -118,8 +118,10 @@ def construire(fichier):
         me.from_pydata(verts, [], faces)
         for m in mats:
             me.materials.append(m)
+        a_bloc = me.attributes.new("soh_bloc", "INT", "FACE")  # bloc d'origine dans la display list (+1)
         for poly, f in zip(me.polygons, obj["faces"]):
             poly.material_index = f[3]
+            a_bloc.data[poly.index].value = (f[4] + 1) if len(f) > 4 else 0
         uv = me.uv_layers.new(name="UV")
         for loop in me.loops:
             u, v = obj["sommets"][loop.vertex_index]["uv"]
@@ -140,6 +142,7 @@ def construire(fichier):
         mb = matrice_blender(obj["matrice"])
         ob.matrix_world = mb
         ob["soh_matrice"] = [list(r) for r in mb]
+        ob["soh_nb"] = [len(me.vertices), len(me.polygons)]  # pour savoir si tu as ajouté/supprimé de la géométrie
         bpy.context.scene.collection.objects.link(ob)
     # images de fond pré-calculées (Bourg, ruelles…) : affichées à côté, pour se repérer
     for i, img in enumerate(modele.get("fonds") or []):
@@ -163,6 +166,91 @@ def construire(fichier):
     sc["soh_tailles"] = json.dumps([m["taille"] for m in modele["materiaux"]])
     blend = os.path.splitext(fichier)[0] + ".blend"
     bpy.ops.wm.save_as_mainfile(filepath=blend)
+
+
+def _topologie_changee(ob, obj_json):
+    me = ob.data
+    nb = list(ob.get("soh_nb", [])) or [len(obj_json["sommets"]), len(obj_json["faces"])]
+    if [len(me.vertices), len(me.polygons)] != nb:
+        return True
+    if any(len(p.vertices) != 3 for p in me.polygons):
+        return True
+    attr = me.attributes.get("soh_ref")
+    vals = [d.value for d in attr.data] if attr else []
+    return len(set(vals)) != len(vals)
+
+
+def texture_du_materiau(mat, ressources_mats):
+    """-> (ressource de texture du jeu, ou "" ; image à créer si tu as mis ta propre image)"""
+    if not mat:
+        return "", None
+    tex = mat.get("soh_tex") or ressources_mats.get(mat.name.split(".")[0], "")
+    n = next((x for x in mat.node_tree.nodes if x.type == "TEX_IMAGE" and x.image), None) if mat.node_tree else None
+    image = bpy.path.abspath(n.image.filepath) if n else None
+    if tex and image and os.path.basename(image).split(".")[0] != tex.split("/")[-1]:
+        return "", image  # autre image que celle du jeu (ou de ton mod) : nouvelle texture
+    return tex, (None if tex else image)
+
+
+def geometrie_libre(modele, refs):
+    """-> {display list: {"tris": [...], "mtx_propre": n, "dl_loin": ...}} pour les objets dont la géométrie a changé"""
+    from mathutils import Matrix
+    out = {}
+    par_nom = {o["nom"]: o for o in modele["objets"]}
+    ressources_mats = {m["nom"]: m.get("ressource", "") for m in modele.get("materiaux", [])}
+    ref_info = {}
+    for o in modele["objets"]:
+        for so in o["sommets"]:
+            ref_info[tuple(so["ref"])] = (o["nom"], so)
+    for ob in bpy.data.objects:
+        if ob.type != "MESH" or "soh_matrice" not in ob:
+            continue
+        obj = par_nom.get(ob.data.name) or par_nom.get(ob.name.split(".")[0])
+        if not obj or not obj.get("dl") or not _topologie_changee(ob, obj):
+            continue
+        me = ob.data
+        inv = Matrix([list(r) for r in ob["soh_matrice"]]).inverted()
+        vers_local = inv @ ob.matrix_world
+        rot = vers_local.to_3x3().inverted().transposed()  # pour les normales
+        me.calc_loop_triangles()
+        a_ref, a_col, a_bloc = (me.attributes.get(n) for n in ("soh_ref", "soh_col", "soh_bloc"))
+        col = me.color_attributes.get("Couleur")
+        uv = me.uv_layers.active
+        try:
+            normales = [c.vector for c in me.corner_normals]
+        except AttributeError:
+            normales = None
+        tris = []
+        for lt in me.loop_triangles:
+            mat = me.materials[lt.material_index] if lt.material_index < len(me.materials) else None
+            tex, image = texture_du_materiau(mat, ressources_mats)
+            sommets = []
+            for li, vi in zip(lt.loops, lt.vertices):
+                v = me.vertices[vi]
+                local = vers_local @ v.co
+                pos = list(vers_jeu(local))
+                r = a_ref.data[vi].value if a_ref else -1
+                info = ref_info.get(tuple(refs[r])) if 0 <= r < len(refs) else None
+                mtx = None
+                if info and info[0] == obj["nom"] and info[1].get("conv"):
+                    mtx = info[1].get("mtx")
+                    c = info[1]["conv"]
+                    pos = [sum(c[i][j] * (pos + [1])[j] for j in range(4)) for i in range(3)]
+                s = {"pos": pos, "uv": list(uv.data[li].uv) if uv else [0, 0], "mtx": mtx}
+                if a_col and a_col.data[vi].value and col:
+                    s["col"] = [round(x * 255) for x in col.data[vi].color]
+                else:
+                    nb = rot @ (normales[li] if normales else v.normal)
+                    nb.normalize()
+                    s["nrm"] = [nb.x, nb.z, -nb.y]  # Blender (Z en haut) -> jeu (Y en haut)
+                    if mtx is not None:
+                        c = info[1]["conv"]
+                        s["nrm"] = [sum(c[i][j] * s["nrm"][j] for j in range(3)) for i in range(3)]
+                sommets.append(s)
+            tris.append({"tex": tex, "image": image,
+                         "bloc": (a_bloc.data[lt.polygon_index].value - 1) if a_bloc else -1, "sommets": sommets})
+        out[obj["dl"]] = {"tris": tris, "mtx_propre": obj.get("mtx_propre"), "dl_loin": obj.get("dl_loin")}
+    return out
 
 
 def envoyer():
@@ -207,6 +295,8 @@ def envoyer():
             if col and a_col and a_col.data[v.index].value:
                 s["col"] = [round(c * 255) for c in col.data[v.index].color]
             sommets[tuple(refs[r])] = s
+    # morceaux dont tu as changé la géométrie (sommets/faces ajoutés ou supprimés) : envoyés en entier
+    libres = geometrie_libre(json.load(open(fichier)), refs)
     # on ne garde que les sommets vraiment modifiés
     orig = {}
     for o in json.load(open(fichier))["objets"]:
@@ -221,16 +311,20 @@ def envoyer():
         if s.get("uv") and any(abs(a - b) > 1e-4 for a, b in zip(s["uv"], o["uv"])):
             return True
         return bool(s.get("col") and o.get("col") and any(abs(a - b) > 1 for a, b in zip(s["col"], o["col"])))
-    sommets = {k: v for k, v in sommets.items() if change(v)}
+    dl_libres = {o["dl"] for o in json.load(open(fichier))["objets"] if o.get("dl") in libres}
+    refs_libres = {tuple(so["ref"]) for o in json.load(open(fichier))["objets"] if o.get("dl") in dl_libres
+                   for so in o["sommets"]}
+    sommets = {k: v for k, v in sommets.items() if change(v) and k not in refs_libres}
     sortie = os.path.splitext(fichier)[0] + ".modif.json"
-    if not sommets:
+    if not sommets and not libres:
         if os.path.exists(sortie):
             os.remove(sortie)
         return "Géométrie inchangée." + msg_acteurs
-    json.dump({"materiaux": [{"taille": t} for t in tailles], "sommets": list(sommets.values())}, open(sortie, "w"))
+    json.dump({"materiaux": [{"taille": t} for t in tailles], "sommets": list(sommets.values()), "libres": libres},
+              open(sortie, "w"))
     msg = f"{len(sommets)} sommets modifiés envoyés au mod."
-    if ignores:
-        msg += f" {ignores} sommets ajoutés ignorés (on ne peut que déplacer les sommets existants)."
+    if libres:
+        msg += f" {len(libres)} morceau(x) redessiné(s) en entier ({sum(len(l['tris']) for l in libres.values())} triangles)."
     return msg + msg_acteurs + " Clique « Fabriquer » dans SohModder."
 
 
@@ -255,8 +349,9 @@ class SOH_PT_panneau(bpy.types.Panel):
         l.operator("soh.envoyer", icon="EXPORT")
         b = l.box()
         for t in ("1. Modifie le modèle (mode Édition : Tab)", "   déplace, agrandis, déforme...",
+                  "   ajoute (E, subdiviser), supprime : tout marche",
                   "2. Ctrl+S ou « Envoyer au mod »", "3. Dans SohModder : Fabriquer et jouer",
-                  "Ne pas ajouter/supprimer de sommets."):
+                  "Chaque morceau suit son membre dans les animations."):
             b.label(text=t)
 
 
