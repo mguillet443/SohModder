@@ -61,9 +61,10 @@ FAVORIS = {
 
 def entrees(sources_soh):
     """-> liste de (numéro, nom affiché), favoris d'abord."""
-    f = Path(sources_soh).expanduser() / "soh/include/tables/entrance_table.h"
+    f = Path(sources_soh).expanduser() / "soh/include/tables/entrance_table.h" if sources_soh else Path("/nulle/part")
     if not f.exists():
-        return [(0xEE, FAVORIS["KOKIRI_FOREST_0"])]
+        from . import donnees
+        return [tuple(e) for e in donnees.tables().get("entrees", [])] or [(0xEE, FAVORIS["KOKIRI_FOREST_0"])]
     tout = re.findall(r"/\* (0x[0-9A-Fa-f]+) \*/ DEFINE_ENTRANCE\(ENTR_(\w+)", f.read_text())
     vus, fav, autres = set(), [], []
     for num, nom in tout:
@@ -89,3 +90,15 @@ def annuler(dossier_soh):
     f = Path(dossier_soh) / "sohmod_debug.json"
     if f.exists():
         f.unlink()
+
+
+def module_present(dossier_soh):
+    """Le lancement en debug a besoin du module SohModderDebug compilé dans SoH."""
+    for nom in ("soh.elf", "soh.exe", "soh"):
+        f = Path(dossier_soh) / nom
+        if f.is_file():
+            try:
+                return b"sohmod_debug.json" in f.read_bytes()
+            except OSError:
+                return False
+    return False

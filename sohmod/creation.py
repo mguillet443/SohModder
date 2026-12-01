@@ -42,6 +42,9 @@ MODELES_AMBIANCE = {
 def entree_emplacement(sources, emplacement):
     """numéro de l'entrée ENTR_<EMPLACEMENT>_0 (lu dans la table des entrées de SoH)"""
     import re
+    from . import donnees
+    if not donnees.sources_ok(sources):
+        return donnees.tables().get("emplacements", {}).get(emplacement, EMPLACEMENTS[emplacement][1])
     t = (Path(sources).expanduser() / "soh/include/tables/entrance_table.h").read_text()
     m = re.search(rf"/\* (0x[0-9A-Fa-f]+) \*/ DEFINE_ENTRANCE\(ENTR_{emplacement.upper()}_0,", t)
     return int(m.group(1), 16) if m else EMPLACEMENTS[emplacement][1]

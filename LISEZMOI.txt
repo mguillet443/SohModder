@@ -1,0 +1,52 @@
+SohModder — modifier Ship of Harkinian sans taper de commandes
+================================================================
+
+SohModder permet de changer les textures, les dialogues, les modèles 3D (avec Blender) et les lieux
+(coffres, personnages, ennemis) d'Ocarina of Time dans Ship of Harkinian. On peut même créer de
+nouveaux lieux dans Blender et les relier au jeu.
+
+
+1. CE QU'IL TE FAUT
+-------------------
+- Ship of Harkinian (https://www.shipofharkinian.com), lancé UNE fois avec ta propre ROM :
+  au premier lancement, il crée le fichier « oot.o2r » dont SohModder a besoin.
+- Python 3.10 ou plus récent :
+    * Windows : https://www.python.org/downloads/  -> pendant l'installation, COCHE « Add python.exe to PATH ».
+    * Linux   : en général déjà là. Il faut aussi les paquets « python3-venv » et « python3-tk »
+                (Ubuntu/Mint : sudo apt install python3-venv python3-tk).
+- Blender (https://www.blender.org) pour les modèles 3D et les scènes : facultatif.
+- Un logiciel de dessin pour les textures (Paint.NET, GIMP, LibreSprite, Krita...) : facultatif.
+
+
+2. LANCER SOHMODDER
+-------------------
+Décompresse le dossier où tu veux, puis :
+    * Windows : double-clic sur « SohModder.bat »
+    * Linux   : double-clic sur « SohModder.sh » (ou dans un terminal : ./SohModder.sh)
+La première fois, l'installation prend une minute (il télécharge 3 petites bibliothèques).
+
+Au démarrage, SohModder te propose de créer un mod : choisis un dossier vide, puis le dossier où se
+trouve Ship of Harkinian (celui qui contient soh.exe / soh.elf et oot.o2r).
+
+
+3. APPRENDRE
+------------
+Bouton « 📖 Tutos et aide » en haut à droite : 12 tutos pas à pas (premier mod en 10 minutes,
+dialogues, modèles 3D dans Blender, scènes, création de lieux...). Ils sont aussi dans le dossier docs/.
+
+
+4. PARTAGER TON MOD
+-------------------
+Onglet « Jouer » > « Fabriquer le mod » : ça crée un fichier <nom du mod>.o2r. C'est ce fichier
+qu'on s'échange : il suffit de le mettre dans le dossier « mods » de Ship of Harkinian.
+
+
+5. BON À SAVOIR
+---------------
+- Deux fonctions demandent une version de Ship of Harkinian recompilée avec les ajouts de SohModder :
+    * « Lancer en debug » (démarrer directement dans un lieu) : avec un SoH normal, le jeu démarre
+      normalement ; utilise alors le menu Developer Tools > Warp de SoH pour te téléporter.
+    * « Scripts » (C++) : il faut les sources de SoH et savoir les compiler.
+  Tout le reste marche avec le Ship of Harkinian officiel.
+- Les mods de lieux (scènes créées, sorties) et de textes sont faits pour la version de ROM de la
+  personne qui les a fabriqués : partage-les avec quelqu'un qui a la même version (ex. PAL 1.0).

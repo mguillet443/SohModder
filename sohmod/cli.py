@@ -72,11 +72,7 @@ def main(argv=None):
             print("  !", x)
         print(f"{sortie.name} : {n} ressources, installé dans {p.soh / 'mods'}")
         if a.cmd == "jouer":
-            env = dict(os.environ)
-            libs = Path.home() / ".local/sohdeps/root/usr/lib/x86_64-linux-gnu"
-            if libs.is_dir():
-                env["LD_LIBRARY_PATH"] = f"{libs}:{env.get('LD_LIBRARY_PATH', '')}"
-            subprocess.run(["./soh.elf"], cwd=p.soh, env=env)
+            p.lancer_soh().wait()
 
 
 if __name__ == "__main__":

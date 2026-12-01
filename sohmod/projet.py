@@ -28,7 +28,7 @@ nom = "{nom}"
 soh = "{soh}"
 # sources de SoH (pour les infos de textures : formats, palettes). Laisser vide si inconnu.
 sources_soh = "{sources}"
-# version des données extraites (pal_1-0, ntsc_1-0, pal_gc...)
+# version des données extraites (auto = détectée toute seule ; sinon pal_1-0, ntsc_1-0, pal_gc...)
 version = "{version}"
 """
 
@@ -44,7 +44,7 @@ class Projet:
         self._archive = None
 
     @staticmethod
-    def creer(dossier, soh, sources="", version="pal_1-0"):
+    def creer(dossier, soh, sources="", version="auto"):
         d = Path(dossier).resolve()
         for sous in ("original", "textures", "textes", "modeles", "scenes", "creations", "scripts", "brut"):
             (d / sous).mkdir(parents=True, exist_ok=True)
@@ -66,8 +66,45 @@ class Projet:
     @property
     def infos_textures(self):
         src = self.conf.get("sources_soh")
-        yml = Path(src).expanduser() / "soh/assets/yml" / self.conf.get("version", "pal_1-0") if src else None
-        return textures_yml(str(yml)) if yml and yml.is_dir() else {}
+        version = self.conf.get("version", "auto")
+        if version == "auto":
+            version = self.version_detectee()
+        yml = Path(src).expanduser() / "soh/assets/yml" / version if src else None
+        if yml and yml.is_dir():
+            return textures_yml(str(yml))
+        from . import donnees
+        return donnees.textures(version)
+
+    def version_detectee(self):
+        """Devine la version de la ROM du joueur : celle dont les textures connues existent dans son oot.o2r."""
+        if getattr(self, "_version", None):
+            return self._version
+        from . import donnees
+        noms = set(self.archive.noms("objects/object_link_boy/")) | set(self.archive.noms("textures/item_name_static/"))
+        meilleur, score = "pal_1-0", -1
+        for f in sorted(donnees.DOSSIER.glob("textures_*.json.gz")):
+            v = f.name[len("textures_"):-len(".json.gz")]
+            t = donnees.textures(v)
+            sc = sum(1 for k in t if k in noms)
+            if sc > score:
+                meilleur, score = v, sc
+        self._version = meilleur
+        return meilleur
+
+    def lancer_soh(self):
+        """Lance SoH (Linux : soh.elf ; Windows : soh.exe)."""
+        import os
+        import subprocess
+        env = dict(os.environ)
+        libs = Path.home() / ".local/sohdeps/root/usr/lib/x86_64-linux-gnu"
+        if libs.is_dir():
+            env["LD_LIBRARY_PATH"] = f"{libs}:{env.get('LD_LIBRARY_PATH', '')}"
+        for nom in ("soh.exe", "soh.elf", "soh.appimage", "soh.AppImage"):
+            exe = self.soh / nom
+            if exe.exists():
+                return subprocess.Popen([str(exe)], cwd=self.soh, env=env,
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        raise FileNotFoundError(f"SoH introuvable dans {self.soh} (soh.exe ou soh.elf)")
 
     # ---------------------------------------------------------------- extraction
     def extraire_textures(self, filtre, dossier="original"):

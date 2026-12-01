@@ -155,6 +155,12 @@ _TABLES = {}
 def table_acteurs(sources):
     """numéro -> nom (EN_KO...), et nom -> objet (OBJECT_KM1...) lu dans les sources des acteurs."""
     if "acteurs" not in _TABLES:
+        from . import donnees
+        if not donnees.sources_ok(sources):
+            t = donnees.tables()
+            _TABLES["acteurs"] = ({int(k): v for k, v in t.get("acteurs", {}).items()}, t.get("objet_acteur", {}),
+                                  t.get("objets", {}))
+            return _TABLES["acteurs"]
         src = Path(sources).expanduser()
         t = (src / "soh/include/tables/actor_table.h").read_text()
         num = {int(a, 16): b for a, b in re.findall(r"/\* (0x[0-9A-Fa-f]+) \*/\s*DEFINE_ACTOR\w*\(\s*\w+,\s*ACTOR_(\w+)", t)}
@@ -347,6 +353,10 @@ OBJETS_FR = {
 def objets_a_donner(sources):
     """[(numéro GI, nom affiché)] lu dans z64item.h"""
     if "gi" not in _TABLES:
+        from . import donnees
+        if not donnees.sources_ok(sources):
+            _TABLES["gi"] = [tuple(x) for x in donnees.tables().get("objets_a_donner", [])]
+            return _TABLES["gi"]
         t = (Path(sources).expanduser() / "soh/include/z64item.h").read_text()
         debut = t.index("GI_NONE")
         bloc = t[debut:t.index("}", debut)]
@@ -360,24 +370,33 @@ def objets_a_donner(sources):
     return _TABLES["gi"]
 
 
+def dialogues_bruts(sources, nom_acteur):
+    """Numéros 0x.... trouvés dans les lignes « de texte » du code de l'acteur (non filtrés)."""
+    src = Path(sources).expanduser() / "soh/src/overlays/actors"
+    dossiers = [d for d in src.iterdir() if d.is_dir() and d.name.lower() == "ovl_" + nom_acteur.lower()]
+    trouves = []
+    for d in dossiers:
+        for f in sorted(d.glob("*.c")):
+            for ligne in f.read_text(errors="replace").splitlines():
+                if not re.search(r"textId|text|Message|return 0x|case 0x|msg|\{ *0x|, *0x", ligne, re.I):
+                    continue
+                for m in re.finditer(r"\b0x([0-9A-Fa-f]{4})\b", ligne):
+                    v = int(m.group(1), 16)
+                    if 0x0100 <= v < 0x8000 and v & 0xFF and v not in trouves:
+                        trouves.append(v)
+    return sorted(trouves)
+
+
 def dialogues_acteur(sources, nom_acteur, ids_existants):
-    """Dialogues que le code de l'acteur peut afficher (numéros 0x.... trouvés dans ses sources)."""
+    """Dialogues que le code de l'acteur peut afficher (et qui existent dans le jeu)."""
+    from . import donnees
     cle = ("dlg", nom_acteur)
     if cle not in _TABLES:
-        src = Path(sources).expanduser() / "soh/src/overlays/actors"
-        dossiers = [d for d in src.iterdir() if d.is_dir() and d.name.lower() == "ovl_" + nom_acteur.lower()]
-        trouves = []
-        for d in dossiers:
-            for f in sorted(d.glob("*.c")):
-                for ligne in f.read_text(errors="replace").splitlines():
-                    if not re.search(r"textId|text|Message|return 0x|case 0x|msg|\{ *0x|, *0x", ligne, re.I):
-                        continue
-                    for m in re.finditer(r"\b0x([0-9A-Fa-f]{4})\b", ligne):
-                        v = int(m.group(1), 16)
-                        if v in ids_existants and v not in trouves and 0x0100 <= v < 0x8000 and v & 0xFF:
-                            trouves.append(v)
-        _TABLES[cle] = sorted(trouves)
-    return _TABLES[cle]
+        if donnees.sources_ok(sources):
+            _TABLES[cle] = dialogues_bruts(sources, nom_acteur)
+        else:
+            _TABLES[cle] = donnees.tables().get("dialogues", {}).get(nom_acteur, [])
+    return [v for v in _TABLES[cle] if v in ids_existants]
 
 
 def fonds(archive, ressource):

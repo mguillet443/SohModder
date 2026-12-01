@@ -58,6 +58,20 @@ def ouvrir_tutos():
     ouvrir(sortie / "README.html")
 
 
+def commande_blender(args):
+    """Blender installé normalement (Linux/Windows), sinon en flatpak."""
+    b = shutil.which("blender")
+    if not b and sys.platform.startswith("win"):
+        import glob
+        trouves = sorted(glob.glob(r"C:\Program Files\Blender Foundation\Blender*\blender.exe"))
+        b = trouves[-1] if trouves else None
+    if b:
+        return [b] + args
+    if shutil.which("flatpak"):
+        return ["flatpak", "run", "org.blender.Blender"] + args
+    raise FileNotFoundError("Blender introuvable : installe-le depuis blender.org")
+
+
 def damier(w, h, case=8):
     im = Image.new("RGBA", (w, h), (90, 90, 90, 255))
     px = im.load()
@@ -123,12 +137,12 @@ class App(tk.Tk):
         if not d:
             return
         soh = SOH_DEFAUT
-        if not (soh / "soh.elf").exists():
-            s = filedialog.askdirectory(title="Où est Ship of Harkinian ? (le dossier qui contient soh.elf)")
+        if not any((soh / n).exists() for n in ("soh.elf", "soh.exe", "oot.o2r")):
+            s = filedialog.askdirectory(title="Où est Ship of Harkinian ? (le dossier de soh.exe / soh.elf et oot.o2r)")
             if not s:
                 return
             soh = Path(s)
-        Projet.creer(d, soh, str(SOURCES_DEFAUT) if SOURCES_DEFAUT.is_dir() else "")
+        Projet.creer(d, soh, str(SOURCES_DEFAUT) if (SOURCES_DEFAUT / "soh").is_dir() else "")
         self.charger(d)
 
     def ouvrir_projet(self):
@@ -517,9 +531,11 @@ class App(tk.Tk):
                 messagebox.showinfo("Rien à afficher", "Ce modèle ne contient pas de sommets lisibles.")
                 return
             args = ["--python", script, "--", str(json_f)]
-        blender = shutil.which("blender")
-        cmd = [blender] + args if blender else ["flatpak", "run", "org.blender.Blender"] + args
-        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            subprocess.Popen(commande_blender(args), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except FileNotFoundError as e:
+            messagebox.showerror("Blender", str(e))
+            return
         self.lbl_mod3d.config(text=f"Ouvert dans Blender : {nom}\nDossier : {d}")
         self.dire("Blender s'ouvre… (quelques secondes)")
         self.after(4000, self.filtrer_modeles)
@@ -641,7 +657,7 @@ class App(tk.Tk):
         self.cb_type["values"] = self._types
 
     def _sources(self):
-        return self.projet.conf.get("sources_soh") or str(SOURCES_DEFAUT)
+        return self.projet.conf.get("sources_soh") or (str(SOURCES_DEFAUT) if (SOURCES_DEFAUT / "soh").is_dir() else "")
 
     def _filtrer_types(self, _e=None):
         q = self.var_act["type"].get().lower()
@@ -997,9 +1013,11 @@ class App(tk.Tk):
         script = str(Path(__file__).resolve().parent / "blender_soh.py")
         blend = d / "scene.blend"
         args = [str(blend), "--python", script] if blend.exists() else ["--python", script, "--", "--creer", str(d / "config.json")]
-        blender = shutil.which("blender")
-        cmd = [blender] + args if blender else ["flatpak", "run", "org.blender.Blender"] + args
-        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            subprocess.Popen(commande_blender(args), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except FileNotFoundError as e:
+            messagebox.showerror("Blender", str(e))
+            return
         self.dire("Blender s'ouvre : onglet « SohModder » à droite (touche N). Ctrl+S, puis « Tester ma scène ».")
         self._bouton_tester()
 
@@ -1052,9 +1070,11 @@ class App(tk.Tk):
                     "en 3D il n'y a que le sol invisible, sans texture.\n\nLes images de fond sont affichées dans Blender "
                     "à côté de la carte pour te repérer. Tu peux quand même déplacer, ajouter et supprimer les acteurs."))
             args = ["--python", script, "--", str(json_f)]
-        blender = shutil.which("blender")
-        cmd = [blender] + args if blender else ["flatpak", "run", "org.blender.Blender"] + args
-        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            subprocess.Popen(commande_blender(args), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except FileNotFoundError as e:
+            messagebox.showerror("Blender", str(e))
+            return
         self.dire("Blender s'ouvre avec la salle… Déplace les repères (acteurs), Ctrl+S, puis reviens ici.")
 
     # ================================================================ SCRIPTS (mini IDE)
@@ -1168,6 +1188,13 @@ class App(tk.Tk):
     def compiler_scripts(self, jouer):
         if not self.projet:
             return
+        from . import donnees
+        if not donnees.sources_ok(self.projet.conf.get("sources_soh")):
+            messagebox.showinfo("Scripts", (
+                "Les scripts sont compilés dans SoH : il faut les sources de SoH (Shipwright) sur ton PC et "
+                "savoir les compiler. Indique leur dossier dans sohmod.toml (sources_soh = ...).\n\n"
+                "Tout le reste (textures, textes, modèles, scènes) marche sans."))
+            return
         self.enregistrer_script()
         self.sortie_scr.delete("1.0", "end")
         self.ide.tag_remove("erreur", "1.0", "end")
@@ -1280,6 +1307,11 @@ class App(tk.Tk):
             messagebox.showinfo("Où ?", "Choisis un lieu dans la liste.")
             return
         num, nom = self._entrees_aff[sel[0]]
+        if not debug.module_present(self.projet.soh):
+            messagebox.showwarning("Lancement en debug", (
+                "Ton SoH n'a pas le module de lancement en debug de SohModder (il faut une version de SoH "
+                "compilée avec SohModderDebug.cpp).\n\nLe jeu va se lancer normalement : utilise le menu "
+                "Developer Tools > Warp de SoH pour te téléporter."))
         niveau = debug.NIVEAUX.index(self.var_niveau.get())
         debug.preparer(self.projet.soh, num, self.var_age.get(), niveau, int(self.var_heure.get()), self.var_outils.get())
         self.lancer(True, True, garder_debug=True)
@@ -1313,9 +1345,10 @@ class App(tk.Tk):
             libs = Path.home() / ".local/sohdeps/root/usr/lib/x86_64-linux-gnu"
             if libs.is_dir():
                 env["LD_LIBRARY_PATH"] = f"{libs}:{env.get('LD_LIBRARY_PATH', '')}"
-            threading.Thread(target=lambda: subprocess.run(["./soh.elf"], cwd=self.projet.soh, env=env,
-                                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
-                             daemon=True).start()
+            try:
+                self.projet.lancer_soh()
+            except FileNotFoundError as e:
+                self.log(f"❌ {e}")
 
 
 def main():
