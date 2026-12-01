@@ -975,6 +975,11 @@ class App(tk.Tk):
         d = scenes.dossier_couche(self.projet, self._ressource)
         blend = d / "modele.blend"
         script = str(Path(__file__).resolve().parent / "blender_soh.py")
+        ancien = d / "modele.json"
+        if blend.exists() and ancien.exists() and "fonds" not in json.loads(ancien.read_text()):
+            # export d'une ancienne version de SohModder (sans textures ni images de fond) : on le refait
+            # (les acteurs sont gardés dans acteurs.json, la géométrie modifiée dans modele.modif.json)
+            blend.unlink()
         if blend.exists():
             args = [str(blend), "--python", script]
         else:
@@ -983,8 +988,14 @@ class App(tk.Tk):
             ident = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
             acteurs = [dict(a, nom=self._nom(a)) for a in self._acteurs]
             M = Modeles(self.projet.archive, self.projet.infos_textures)
+            vues = scenes.exporter_fonds(self.projet.archive, self._ressource, d)
             json_f, _ = M.exporter_parties([(dl.split("/")[-1], ident, dl) for dl in dls], d,
-                                           {"ressource": self._ressource, "acteurs": acteurs})
+                                           {"ressource": self._ressource, "acteurs": acteurs, "fonds": vues})
+            if vues:
+                messagebox.showinfo("Lieu en image fixe", (
+                    "Ce lieu est une image pré-calculée, comme sur N64 (le Bourg, les ruelles, certains intérieurs…) : "
+                    "en 3D il n'y a que le sol invisible, sans texture.\n\nLes images de fond sont affichées dans Blender "
+                    "à côté de la carte pour te repérer. Tu peux quand même déplacer, ajouter et supprimer les acteurs."))
             args = ["--python", script, "--", str(json_f)]
         blender = shutil.which("blender")
         cmd = [blender] + args if blender else ["flatpak", "run", "org.blender.Blender"] + args

@@ -90,6 +90,19 @@ def acteurs_actuels():
     return out
 
 
+def afficher_textures():
+    """Vue 3D en mode « Solide + texture » : on voit les textures du jeu tout de suite, sans ralentir."""
+    for win in bpy.context.window_manager.windows:
+        for area in win.screen.areas:
+            if area.type == "VIEW_3D":
+                for sp in area.spaces:
+                    if sp.type == "VIEW_3D":
+                        sp.shading.type = "SOLID"
+                        sp.shading.color_type = "TEXTURE"
+                        sp.clip_end = 2000
+    return None
+
+
 def construire(fichier):
     modele = json.load(open(fichier))
     for o in list(bpy.data.objects):
@@ -126,6 +139,16 @@ def construire(fichier):
         ob.matrix_world = mb
         ob["soh_matrice"] = [list(r) for r in mb]
         bpy.context.scene.collection.objects.link(ob)
+    # images de fond pré-calculées (Bourg, ruelles…) : affichées à côté, pour se repérer
+    for i, img in enumerate(modele.get("fonds") or []):
+        if os.path.exists(img):
+            em = bpy.data.objects.new(f"# Vue fixe {i + 1}", None)
+            em.empty_display_type = "IMAGE"
+            em.data = bpy.data.images.load(img)
+            em.empty_display_size = 6
+            em.rotation_euler = (math.radians(90), 0, 0)
+            em.location = (i * 7 - 10, 30, 3)
+            bpy.context.scene.collection.objects.link(em)
     # acteurs (éditeur de scène) : un repère par acteur, qu'on déplace / duplique / supprime
     if modele.get("acteurs") is not None:
         coll = bpy.data.collections.new("Acteurs")
@@ -136,9 +159,6 @@ def construire(fichier):
     sc["soh_json"] = fichier
     sc["soh_refs"] = json.dumps(refs)
     sc["soh_tailles"] = json.dumps([m["taille"] for m in modele["materiaux"]])
-    for zone in bpy.context.screen.areas if bpy.context.screen else []:
-        if zone.type == "VIEW_3D":
-            zone.spaces[0].shading.type = "MATERIAL"
     blend = os.path.splitext(fichier)[0] + ".blend"
     bpy.ops.wm.save_as_mainfile(filepath=blend)
 
@@ -590,3 +610,7 @@ if apres_sauvegarde_creation not in bpy.app.handlers.save_post:
 _args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 if len(_args) >= 2 and _args[0] == "--creer" and not bpy.context.scene.get("soh_creation"):
     init_creation(_args[1])
+
+
+if not bpy.app.background:
+    bpy.app.timers.register(afficher_textures, first_interval=1.0)

@@ -377,3 +377,21 @@ def dialogues_acteur(sources, nom_acteur, ids_existants):
                             trouves.append(v)
         _TABLES[cle] = sorted(trouves)
     return _TABLES[cle]
+
+
+def fonds(archive, ressource):
+    """Images de fond pré-calculées d'une salle (Bourg, ruelles, intérieurs…) : liste de chemins de ressources."""
+    base = re.sub(r"Set_[0-9A-F]+$", "", ressource)
+    return [n for n in archive.noms(base + "Background_") if n.startswith(base + "Background_")]
+
+
+def exporter_fonds(archive, ressource, dossier):
+    out = []
+    for i, n in enumerate(fonds(archive, ressource)):
+        d = archive.lire(n)
+        taille = struct.unpack_from("<I", d, TAILLE_ENTETE)[0]
+        f = Path(dossier) / "fonds" / f"vue_{i}.jpg"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(d[TAILLE_ENTETE + 4:TAILLE_ENTETE + 4 + taille])
+        out.append(str(f))
+    return out
