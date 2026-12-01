@@ -201,6 +201,17 @@ class Projet:
         scenes.appliquer_au_mod(self, A, res, avert)
         from . import creation
         creation.appliquer_au_mod(self, A, res, avert)
+        # modules supplémentaires (animations, musiques, personnages…) : appliquer_au_mod(projet, archive, res, avert)
+        import importlib
+        for nom in ("animations", "musiques", "personnages"):
+            try:
+                mod = importlib.import_module(f".{nom}", __package__)
+            except ModuleNotFoundError as e:
+                if f".{nom}" in str(e) or f"sohmod.{nom}" in str(e):
+                    continue
+                raise
+            if hasattr(mod, "appliquer_au_mod"):
+                mod.appliquer_au_mod(self, A, res, avert)
         # sons remplacés
         from . import sons
         r = sons.ressources_mod(self.dossier / "sons")

@@ -117,6 +117,7 @@ class App(tk.Tk):
         self._onglet_sons()
         self._onglet_scripts()
         self._onglet_jouer()
+        self._onglets_extra()
 
         self.statut = ttk.Label(self, text="", relief="sunken", anchor="w", padding=3)
         self.statut.pack(fill="x", side="bottom")
@@ -124,6 +125,36 @@ class App(tk.Tk):
     def dire(self, msg):
         self.statut.config(text=msg)
         self.update_idletasks()
+
+    # Onglets en modules séparés : sohmod/onglet_<nom>.py avec creer(app, notebook) -> objet ayant charger(projet).
+    # Attribut facultatif POSITION (index de l'onglet, ex. 0 = en premier).
+    ONGLETS_EXTRA = ("accueil", "animations", "musiques", "personnages", "explorateur")
+
+    def _onglets_extra(self):
+        import importlib
+        self._extra = []
+        for nom in self.ONGLETS_EXTRA:
+            try:
+                mod = importlib.import_module(f".onglet_{nom}", __package__)
+            except ModuleNotFoundError as e:
+                if f"onglet_{nom}" in str(e):
+                    continue
+                raise
+            n_avant = len(self.onglets.tabs())
+            obj = mod.creer(self, self.onglets)
+            pos = getattr(mod, "POSITION", None)
+            if pos is not None and len(self.onglets.tabs()) > n_avant:
+                self.onglets.insert(pos, self.onglets.tabs()[-1])
+            self._extra.append((nom, obj))
+
+    def _charger_extra(self):
+        for nom, obj in getattr(self, "_extra", []):
+            try:
+                obj.charger(self.projet)
+            except Exception as e:  # un onglet en panne ne doit pas bloquer les autres
+                import traceback
+                traceback.print_exc()
+                self.dire(f"Onglet {nom} : {e}")
 
     # ================================================================ projet
     def accueil(self):
@@ -180,6 +211,7 @@ class App(tk.Tk):
             self._bouton_tester()
         self._entrees = debug.entrees(self.projet.conf.get("sources_soh") or SOURCES_DEFAUT)
         self.filtrer_entrees()
+        self._charger_extra()
         self.dire(f"{len(self._liste_textures)} textures, {len(self._msgs_jeu)} dialogues. Prêt.")
 
     # ================================================================ TEXTURES
