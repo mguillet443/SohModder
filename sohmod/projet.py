@@ -151,11 +151,19 @@ class Projet:
                 fmt0, w0, h0, _ = textures.lire_ressource(A.lire(nom))
                 if (im.width, im.height) != (w0, h0):
                     avert.append(f"{rel} : taille {im.width}x{im.height} au lieu de {w0}x{h0} (le jeu l'affichera mal)")
+                fmt_entete = fmt
                 if fmt0 != fmt:
-                    avert.append(f"{rel} : format {fmt} au lieu de {fmt0}")
+                    if {fmt0, fmt} in ({"ci8", "i8"}, {"ci4", "i4"}):
+                        fmt_entete = fmt0  # mêmes octets (indices) : SoH range ces textures en i8/i4
+                    else:
+                        avert.append(f"{rel} : format {fmt} au lieu de {fmt0}")
             else:
-                avert.append(f"{rel} : cette ressource n'existe pas dans le jeu (nouvelle texture)")
-            res[nom] = textures.ressource(fmt, im.width, im.height, textures.encoder(im, fmt))
+                fmt_entete = fmt
+                proche = [n for n in A.noms("/".join(nom.split("/")[:2]) + "/") if n.endswith("/" + nom.split("/")[-1])]
+                proche = proche or [n for n in A.noms(nom.split("/")[0] + "/") if n.endswith("/" + nom.split("/")[-1])]
+                avert.append(f"{rel} : cette ressource n'existe pas dans le jeu (nouvelle texture)"
+                             + (f" — tu voulais peut-être {proche[0]} ?" if proche else ""))
+            res[nom] = textures.ressource(fmt_entete, im.width, im.height, textures.encoder(im, fmt))
             tlut = infos.get(nom, {}).get("tlut_chemin")
             if fmt.startswith("ci") and tlut:
                 n = 256 if fmt == "ci8" else 16
