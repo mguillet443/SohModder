@@ -14,6 +14,7 @@ SohModder te permet de modifier les **textures** (images), les **dialogues**, le
 8. [Tuto : déformer un modèle 3D dans Blender](08-modeles-3d.md) (15 min)
 9. [Tuto : écrire un script (changer le comportement du jeu)](09-scripts.md) (15 min)
 10. [Tester vite : le lancement en debug](10-debug.md) (démarrer n'importe où, avec l'équipement voulu)
+11. [Tuto : modifier une scène (coffres, PNJ, ennemis, map)](11-scenes.md)
 
 ## Le principe en 30 secondes
 

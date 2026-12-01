@@ -268,6 +268,12 @@ class Modeles:
         else:
             parties.append((ressource.split("/")[-1], [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], ressource))
 
+        return self.exporter_parties(parties, dossier, {"ressource": ressource})
+
+    def exporter_parties(self, parties, dossier, extra):
+        """parties = [(nom, matrice 4x4, display list)] -> modele.json pour Blender"""
+        dossier = Path(dossier)
+        dossier.mkdir(parents=True, exist_ok=True)
         cache_sommets, mats, objets = {}, {}, []
         mats_dl = [m for _, m, _ in parties]  # matrice n = n-ième membre qui a un modèle (ordre de dessin)
         for nom, matrice, dl in parties:
@@ -305,8 +311,7 @@ class Modeles:
                 if len(f) == 3:
                     faces.append(f + [mats[tex]["id"]])
             objets.append({"nom": nom, "matrice": matrice, "sommets": sommets, "faces": faces})
-        modele = {"ressource": ressource, "objets": objets,
-                  "materiaux": sorted(mats.values(), key=lambda m: m["id"])}
+        modele = dict(extra, objets=objets, materiaux=sorted(mats.values(), key=lambda m: m["id"]))
         (dossier / "modele.json").write_text(json.dumps(modele))
         return dossier / "modele.json", sum(len(o["sommets"]) for o in objets)
 

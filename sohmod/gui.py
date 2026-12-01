@@ -6,6 +6,7 @@ Onglets :
   Jouer    : vérifier, fabriquer le mod, lancer SoH.
 """
 import io
+import json
 import os
 import re
 import shutil
@@ -18,7 +19,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from PIL import Image, ImageTk
 
-from . import debug, scripts, textes, textures
+from . import debug, scenes, scripts, textes, textures
 from .projet import LANGUES, Projet
 
 ICI = Path(__file__).resolve().parent.parent
@@ -97,6 +98,7 @@ class App(tk.Tk):
         self._onglet_textures()
         self._onglet_textes()
         self._onglet_modeles()
+        self._onglet_scenes()
         self._onglet_scripts()
         self._onglet_jouer()
 
@@ -156,6 +158,7 @@ class App(tk.Tk):
         self._liste_modeles.sort(key=lambda n: (not n.endswith("Skel"), n))
         self.filtrer_modeles()
         self.lister_scripts()
+        self.charger_scenes()
         self._entrees = debug.entrees(self.projet.conf.get("sources_soh") or SOURCES_DEFAUT)
         self.filtrer_entrees()
         self.dire(f"{len(self._liste_textures)} textures, {len(self._msgs_jeu)} dialogues. Prêt.")
@@ -524,6 +527,325 @@ class App(tk.Tk):
         if nom and messagebox.askyesno("Annuler", f"Supprimer tes modifications 3D de {nom.split('/')[-1]} ?"):
             shutil.rmtree(self._dossier_modele(nom), ignore_errors=True)
             self.filtrer_modeles()
+
+    # ================================================================ SCÈNES / MAP
+    COULEURS_CAT = {"EN_BOX": "#f0c000", "EN_ITEM00": "#f0e060", "OBJ_TSUBO": "#c08040", "EN_KUSA": "#40a040"}
+
+    def _onglet_scenes(self):
+        f = ttk.Frame(self.onglets, padding=6)
+        self.onglets.add(f, text="  🗺️ Scènes  ")
+        haut = ttk.Frame(f)
+        haut.pack(fill="x")
+        ttk.Label(haut, text="Lieu :").pack(side="left")
+        self.var_scene = tk.StringVar()
+        self.cb_scene = ttk.Combobox(haut, textvariable=self.var_scene, width=38, state="readonly")
+        self.cb_scene.pack(side="left")
+        self.cb_scene.bind("<<ComboboxSelected>>", lambda _e: self.choisir_scene())
+        ttk.Label(haut, text="  Salle :").pack(side="left")
+        self.var_salle = tk.StringVar()
+        self.cb_salle = ttk.Combobox(haut, textvariable=self.var_salle, width=8, state="readonly")
+        self.cb_salle.pack(side="left")
+        self.cb_salle.bind("<<ComboboxSelected>>", lambda _e: self.choisir_salle())
+        ttk.Label(haut, text="  Version :").pack(side="left")
+        self.var_couche = tk.StringVar()
+        self.cb_couche = ttk.Combobox(haut, textvariable=self.var_couche, width=18, state="readonly")
+        self.cb_couche.pack(side="left")
+        self.cb_couche.bind("<<ComboboxSelected>>", lambda _e: self.choisir_couche())
+        ttk.Button(haut, text="🧊 Ouvrir en 3D (Blender)", command=self.scene_blender).pack(side="left", padx=6)
+        ttk.Button(haut, text="↩️  Remettre d'origine", command=self.scene_annuler).pack(side="left")
+
+        bas = ttk.Frame(f)
+        bas.pack(fill="both", expand=True, pady=6)
+        self.carte = tk.Canvas(bas, width=600, height=560, bg="#1b1e24", highlightthickness=0)
+        self.carte.pack(side="left", fill="both", expand=True)
+        self.carte.bind("<Button-1>", self.carte_clic)
+        self.carte.bind("<B1-Motion>", self.carte_glisser)
+        self.carte.bind("<ButtonRelease-1>", lambda _e: self.carte_lacher())
+        self.carte.bind("<Button-4>", lambda e: self.carte_zoom(1.2, e))
+        self.carte.bind("<Button-5>", lambda e: self.carte_zoom(1 / 1.2, e))
+        self.carte.bind("<MouseWheel>", lambda e: self.carte_zoom(1.2 if e.delta > 0 else 1 / 1.2, e))
+        self.carte.bind("<Button-3>", lambda e: setattr(self, "_pan", (e.x, e.y)))
+        self.carte.bind("<B3-Motion>", self.carte_pan)
+        self.carte.bind("<Configure>", lambda _e: self.dessiner_carte())
+
+        droite = ttk.Frame(bas, padding=(8, 0))
+        droite.pack(side="left", fill="y")
+        self.liste_act = tk.Listbox(droite, width=46, height=14, activestyle="none", exportselection=False)
+        self.liste_act.pack(fill="x")
+        self.liste_act.bind("<<ListboxSelect>>", lambda _e: self.choisir_acteur(self.liste_act.curselection()[0]
+                                                                                 if self.liste_act.curselection() else None))
+        form = ttk.LabelFrame(droite, text=" Acteur sélectionné ", padding=6)
+        form.pack(fill="x", pady=6)
+        self.var_act = {k: tk.StringVar() for k in ("type", "x", "y", "z", "rot", "params")}
+        ttk.Label(form, text="Quoi :").grid(row=0, column=0, sticky="w")
+        self.cb_type = ttk.Combobox(form, textvariable=self.var_act["type"], width=36)
+        self.cb_type.grid(row=0, column=1, columnspan=3, sticky="w")
+        self.cb_type.bind("<KeyRelease>", self._filtrer_types)
+        for i, (k, t) in enumerate((("x", "X"), ("y", "Hauteur (Y)"), ("z", "Z"))):
+            ttk.Label(form, text=t).grid(row=1 + i, column=0, sticky="w")
+            ttk.Entry(form, textvariable=self.var_act[k], width=10).grid(row=1 + i, column=1, sticky="w")
+        ttk.Label(form, text="Rotation (°)").grid(row=4, column=0, sticky="w")
+        ttk.Entry(form, textvariable=self.var_act["rot"], width=10).grid(row=4, column=1, sticky="w")
+        ttk.Label(form, text="Paramètres").grid(row=5, column=0, sticky="w")
+        ttk.Entry(form, textvariable=self.var_act["params"], width=10).grid(row=5, column=1, sticky="w")
+        ttk.Label(form, foreground="#777", text="(0x…, change la variante :\ncontenu d'un coffre, type de Kokiri…)").grid(
+            row=5, column=2, columnspan=2, sticky="w")
+        ttk.Button(form, text="✔ Appliquer", command=self.appliquer_acteur).grid(row=6, column=0, columnspan=2, sticky="w", pady=4)
+        b = ttk.Frame(droite)
+        b.pack(fill="x")
+        ttk.Button(b, text="➕ Dupliquer", command=self.dupliquer_acteur).pack(side="left")
+        ttk.Button(b, text="🗑️ Supprimer", command=self.supprimer_acteur).pack(side="left", padx=4)
+        ttk.Button(droite, text="💾 Enregistrer la scène dans mon mod", command=self.enregistrer_scene).pack(fill="x", pady=8)
+        ttk.Label(droite, foreground="#555", wraplength=330, text=(
+            "Carte vue du dessus : clic = choisir, glisser = déplacer, molette = zoom, clic droit glissé = se déplacer. "
+            "Points : jaune = coffres/objets, bleu = personnages, rouge = ennemis, gris = autres.")).pack(anchor="w")
+        self._acteurs, self._tris2d, self._sel, self._vue = [], [], None, None
+
+    def charger_scenes(self):
+        self._scenes = scenes.scenes(self.projet.archive)
+        noms = sorted(self._scenes, key=lambda s: (s not in scenes.NOMS_SCENES, scenes.nom_scene(s)))
+        self._noms_scenes = {scenes.nom_scene(s): s for s in noms}
+        self.cb_scene["values"] = list(self._noms_scenes)
+        num, _, _ = scenes.table_acteurs(self._sources())
+        self._types = sorted(f"{nom} — {scenes.NOMS_FR.get(nom, '')}".rstrip(" —") + f" [0x{i:04X}]" for i, nom in num.items())
+        self.cb_type["values"] = self._types
+
+    def _sources(self):
+        return self.projet.conf.get("sources_soh") or str(SOURCES_DEFAUT)
+
+    def _filtrer_types(self, _e=None):
+        q = self.var_act["type"].get().lower()
+        self.cb_type["values"] = [t for t in self._types if q in t.lower()] or self._types
+
+    def choisir_scene(self):
+        s = self._noms_scenes[self.var_scene.get()]
+        self._salles = self._scenes[s]
+        self.cb_salle["values"] = [str(i) for i in range(len(self._salles))]
+        self.cb_salle.current(0)
+        self.choisir_salle()
+
+    def choisir_salle(self):
+        salle = self._salles[int(self.var_salle.get())]
+        self._couches = [c for c in scenes.couches(self.projet.archive, salle) if c[1] in self.projet.archive]
+        self.cb_couche["values"] = [c[0] for c in self._couches]
+        self.cb_couche.current(0)
+        self.choisir_couche()
+
+    def choisir_couche(self):
+        self._ressource = self._couches[self.cb_couche.current()][1]
+        acteurs, _, dls = scenes.contenu(self.projet.archive, self._ressource)
+        modif = scenes.acteurs_du_mod(scenes.dossier_couche(self.projet, self._ressource))
+        self._acteurs = [dict(a) for a in (modif if modif is not None else acteurs)]
+        self.dire("Lecture de la géométrie de la salle…")
+        from .modeles import Modeles, lire_sommets
+        M = Modeles(self.projet.archive)
+        cache, tris = {}, []
+        for dl in dls:
+            for _, refs, _ in M.triangles(dl):
+                pts = []
+                for chemin, i, _m in refs:
+                    if chemin not in cache:
+                        cache[chemin] = lire_sommets(self.projet.archive.lire(chemin))
+                    v = cache[chemin][i]
+                    pts.append((v[0], v[1], v[2]))
+                tris.append(pts)
+        self._tris2d = tris
+        xs = [p[0] for t in tris for p in t] + [a["x"] for a in self._acteurs] or [0]
+        zs = [p[2] for t in tris for p in t] + [a["z"] for a in self._acteurs] or [0]
+        self._vue = [min(xs), min(zs), max(xs) - min(xs) or 1, max(zs) - min(zs) or 1]
+        self._sel = None
+        self.lister_acteurs()
+        self.dessiner_carte()
+        self.dire(f"{len(self._acteurs)} acteurs, {len(tris)} triangles." + (" (version modifiée ★)" if modif else ""))
+
+    def _nom(self, a):
+        return scenes.nom_acteur(self._sources(), a["id"])
+
+    def lister_acteurs(self):
+        self.liste_act.delete(0, "end")
+        for i, a in enumerate(self._acteurs):
+            self.liste_act.insert("end", f"{i:3d}  {self._nom(a)}")
+        if self._sel is not None and self._sel < len(self._acteurs):
+            self.liste_act.selection_set(self._sel)
+            self.liste_act.see(self._sel)
+
+    # --- carte
+    def _ecran(self, x, z):
+        w, h = self.carte.winfo_width(), self.carte.winfo_height()
+        x0, z0, dx, dz = self._vue
+        e = min((w - 40) / dx, (h - 40) / dz)
+        return 20 + (x - x0) * e, 20 + (z - z0) * e
+
+    def _monde(self, px, pz):
+        w, h = self.carte.winfo_width(), self.carte.winfo_height()
+        x0, z0, dx, dz = self._vue
+        e = min((w - 40) / dx, (h - 40) / dz)
+        return (px - 20) / e + x0, (pz - 20) / e + z0
+
+    def dessiner_carte(self):
+        c = self.carte
+        c.delete("all")
+        if not self._vue:
+            c.create_text(300, 280, text="Choisis un lieu en haut", fill="#888")
+            return
+        ys = [p[1] for t in self._tris2d for p in t] or [0]
+        ymin, ymax = min(ys), max(ys) or 1
+        for t in self._tris2d[:12000]:
+            pts = [v for p in t for v in self._ecran(p[0], p[2])]
+            hauteur = (sum(p[1] for p in t) / 3 - ymin) / ((ymax - ymin) or 1)
+            g = int(45 + 70 * hauteur)
+            c.create_polygon(*pts, fill=f"#{g:02x}{g + 8:02x}{g:02x}", outline="")
+        num, _, _ = scenes.table_acteurs(self._sources())
+        for i, a in enumerate(self._acteurs):
+            x, y = self._ecran(a["x"], a["z"])
+            nom = num.get(a["id"], "")
+            col = self.COULEURS_CAT.get(nom) or ("#ff5050" if nom.startswith(("EN_", "BOSS_")) and nom in
+                                                    ("EN_SW", "EN_ST", "EN_DEKUBABA", "EN_OKUTA", "EN_TITE", "EN_TEST",
+                                                     "EN_ZF", "EN_FIREFLY", "EN_SKB", "EN_RD", "EN_DODONGO", "EN_PEEHAT",
+                                                     "EN_WALLMAS", "EN_BILI", "EN_BB", "EN_TP", "EN_KAREBABA")
+                                                    else "#60a0ff" if nom in scenes.NOMS_FR or nom.startswith("EN_") else "#999")
+            r = 7 if i == self._sel else 4
+            c.create_oval(x - r, y - r, x + r, y + r, fill=col, outline="white" if i == self._sel else "")
+            if i == self._sel:
+                ang = a["ry"] * 3.14159 / 32768
+                import math
+                c.create_line(x, y, x + 14 * math.sin(ang), y + 14 * math.cos(ang), fill="white", width=2)
+                c.create_text(x + 10, y - 10, text=self._nom(a), fill="white", anchor="w")
+
+    def carte_clic(self, e):
+        best, dmin = None, 12
+        for i, a in enumerate(self._acteurs):
+            x, y = self._ecran(a["x"], a["z"])
+            d = ((x - e.x) ** 2 + (y - e.y) ** 2) ** 0.5
+            if d < dmin:
+                best, dmin = i, d
+        self._glisse = best is not None
+        if best is not None:
+            self.choisir_acteur(best)
+
+    def carte_glisser(self, e):
+        if self._sel is None or not getattr(self, "_glisse", False):
+            return
+        x, z = self._monde(e.x, e.y)
+        self._acteurs[self._sel]["x"], self._acteurs[self._sel]["z"] = round(x), round(z)
+        self.var_act["x"].set(str(round(x)))
+        self.var_act["z"].set(str(round(z)))
+        self.dessiner_carte()
+
+    def carte_lacher(self):
+        self._glisse = False
+
+    def carte_zoom(self, f, e):
+        if not self._vue:
+            return
+        mx, mz = self._monde(e.x, e.y)
+        x0, z0, dx, dz = self._vue
+        self._vue = [mx - (mx - x0) / f, mz - (mz - z0) / f, dx / f, dz / f]
+        self.dessiner_carte()
+
+    def carte_pan(self, e):
+        if not self._vue:
+            return
+        ax, az = self._monde(*self._pan)
+        bx, bz = self._monde(e.x, e.y)
+        self._vue[0] -= bx - ax
+        self._vue[1] -= bz - az
+        self._pan = (e.x, e.y)
+        self.dessiner_carte()
+
+    # --- édition
+    def choisir_acteur(self, i):
+        self._sel = i
+        if i is None:
+            return
+        a = self._acteurs[i]
+        num, _, _ = scenes.table_acteurs(self._sources())
+        nom = num.get(a["id"], "")
+        self.var_act["type"].set(f"{nom} — {scenes.NOMS_FR.get(nom, '')}".rstrip(" —") + f" [0x{a['id']:04X}]")
+        for k in ("x", "y", "z"):
+            self.var_act[k].set(str(round(a[k])))
+        self.var_act["rot"].set(str(round((a["ry"] & 0xFFFF) * 360 / 65536)))
+        self.var_act["params"].set(f"0x{a['params']:04X}")
+        self.lister_acteurs()
+        self.dessiner_carte()
+
+    def appliquer_acteur(self):
+        if self._sel is None:
+            return
+        a = self._acteurs[self._sel]
+        try:
+            m = re.search(r"\[0x([0-9A-Fa-f]+)\]", self.var_act["type"].get())
+            if m:
+                a["id"] = int(m.group(1), 16)
+            for k in ("x", "y", "z"):
+                a[k] = int(float(self.var_act[k].get()))
+            ry = round(float(self.var_act["rot"].get()) * 65536 / 360) & 0xFFFF
+            a["ry"] = ry - 0x10000 if ry >= 0x8000 else ry
+            a["params"] = int(self.var_act["params"].get(), 0) & 0xFFFF
+        except ValueError as e:
+            messagebox.showerror("Valeur invalide", str(e))
+            return
+        self.lister_acteurs()
+        self.dessiner_carte()
+
+    def dupliquer_acteur(self):
+        if self._sel is None:
+            if not self._vue:
+                return
+            x0, z0, dx, dz = self._vue
+            self._acteurs.append({"id": 0x000A, "x": x0 + dx / 2, "y": 0, "z": z0 + dz / 2, "rx": 0, "ry": 0, "rz": 0,
+                                  "params": 0})
+        else:
+            a = dict(self._acteurs[self._sel])
+            a["x"] += 40
+            a["z"] += 40
+            self._acteurs.append(a)
+        self.choisir_acteur(len(self._acteurs) - 1)
+
+    def supprimer_acteur(self):
+        if self._sel is not None:
+            del self._acteurs[self._sel]
+            self._sel = None
+            self.lister_acteurs()
+            self.dessiner_carte()
+
+    def enregistrer_scene(self):
+        if not getattr(self, "_ressource", None):
+            return
+        d = scenes.dossier_couche(self.projet, self._ressource)
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "couche.json").write_text(json.dumps({"ressource": self._ressource}))
+        (d / "acteurs.json").write_text(json.dumps({"acteurs": self._acteurs}))
+        self.dire(f"Scène enregistrée ({len(self._acteurs)} acteurs). Va dans Jouer > Fabriquer pour tester.")
+
+    def scene_annuler(self):
+        if getattr(self, "_ressource", None) and messagebox.askyesno("Remettre d'origine",
+                                                                     "Effacer tes modifications de cette version de la salle ?"):
+            shutil.rmtree(scenes.dossier_couche(self.projet, self._ressource), ignore_errors=True)
+            self.choisir_couche()
+
+    def scene_blender(self):
+        if not getattr(self, "_ressource", None):
+            return
+        self.enregistrer_scene()
+        d = scenes.dossier_couche(self.projet, self._ressource)
+        blend = d / "modele.blend"
+        script = str(Path(__file__).resolve().parent / "blender_soh.py")
+        if blend.exists():
+            args = [str(blend), "--python", script]
+        else:
+            from .modeles import Modeles
+            _, _, dls = scenes.contenu(self.projet.archive, self._ressource)
+            ident = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
+            acteurs = [dict(a, nom=self._nom(a)) for a in self._acteurs]
+            M = Modeles(self.projet.archive, self.projet.infos_textures)
+            json_f, _ = M.exporter_parties([(dl.split("/")[-1], ident, dl) for dl in dls], d,
+                                           {"ressource": self._ressource, "acteurs": acteurs})
+            args = ["--python", script, "--", str(json_f)]
+        blender = shutil.which("blender")
+        cmd = [blender] + args if blender else ["flatpak", "run", "org.blender.Blender"] + args
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.dire("Blender s'ouvre avec la salle… Déplace les repères (acteurs), Ctrl+S, puis reviens ici.")
 
     # ================================================================ SCRIPTS (mini IDE)
     def _onglet_scripts(self):

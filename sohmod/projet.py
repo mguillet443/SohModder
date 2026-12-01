@@ -46,7 +46,7 @@ class Projet:
     @staticmethod
     def creer(dossier, soh, sources="", version="pal_1-0"):
         d = Path(dossier).resolve()
-        for sous in ("original", "textures", "textes", "modeles", "scripts", "brut"):
+        for sous in ("original", "textures", "textes", "modeles", "scenes", "scripts", "brut"):
             (d / sous).mkdir(parents=True, exist_ok=True)
         (d / "sohmod.toml").write_text(MODELE_TOML.format(nom=d.name, soh=Path(soh).expanduser().resolve(),
                                                           sources=sources, version=version))
@@ -148,6 +148,9 @@ class Projet:
             for f in modifs:
                 n = M.appliquer(f, res)
                 avert.append(f"modèle 3D {f.parent.relative_to(self.dossier / 'modeles')} : {n} sommets appliqués")
+        # scènes (acteurs déplacés/ajoutés/supprimés, géométrie des salles)
+        from . import scenes
+        scenes.appliquer_au_mod(self, A, res, avert)
         # ressources brutes
         for f in sorted((self.dossier / "brut").rglob("*")):
             if f.is_file():

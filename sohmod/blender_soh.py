@@ -59,6 +59,37 @@ def materiau(m):
     return mat
 
 
+import math
+
+
+def creer_acteur(coll, a, i):
+    em = bpy.data.objects.new(f"{i:03d} {a.get('nom', a['id'])}", None)
+    em.empty_display_type = "SINGLE_ARROW" if a.get("porte") else "ARROWS"
+    em.empty_display_size = 0.35
+    em.location = vers_blender((a["x"], a["y"], a["z"]))
+    em.rotation_euler = (a["rx"] * math.pi / 32768, -a["rz"] * math.pi / 32768, a["ry"] * math.pi / 32768)
+    em["soh_id"] = a["id"]
+    em["soh_params"] = a["params"]
+    em["soh_nom"] = a.get("nom", "")
+    em.show_name = True
+    coll.objects.link(em)
+    return em
+
+
+def acteurs_actuels():
+    out = []
+    for ob in sorted(bpy.data.objects, key=lambda o: o.name):
+        if ob.type != "EMPTY" or "soh_id" not in ob:
+            continue
+        x, y, z = vers_jeu(ob.matrix_world.translation)
+        r = ob.matrix_world.to_euler()
+        ang = lambda v: int(round(v / math.pi * 32768)) & 0xFFFF
+        s16 = lambda v: v - 0x10000 if v >= 0x8000 else v
+        out.append({"id": int(ob["soh_id"]), "x": x, "y": y, "z": z, "rx": s16(ang(r.x)), "ry": s16(ang(r.z)),
+                    "rz": s16(ang(-r.y)), "params": int(ob["soh_params"]) & 0xFFFF})
+    return out
+
+
 def construire(fichier):
     modele = json.load(open(fichier))
     for o in list(bpy.data.objects):
@@ -95,6 +126,12 @@ def construire(fichier):
         ob.matrix_world = mb
         ob["soh_matrice"] = [list(r) for r in mb]
         bpy.context.scene.collection.objects.link(ob)
+    # acteurs (éditeur de scène) : un repère par acteur, qu'on déplace / duplique / supprime
+    if modele.get("acteurs") is not None:
+        coll = bpy.data.collections.new("Acteurs")
+        bpy.context.scene.collection.children.link(coll)
+        for i, a in enumerate(modele["acteurs"]):
+            creer_acteur(coll, a, i)
     sc = bpy.context.scene
     sc["soh_json"] = fichier
     sc["soh_refs"] = json.dumps(refs)
@@ -111,6 +148,11 @@ def envoyer():
     fichier = sc.get("soh_json")
     if not fichier:
         return "Ce fichier n'a pas été ouvert par SohModder."
+    msg_acteurs = ""
+    if json.load(open(fichier)).get("acteurs") is not None:
+        acteurs = acteurs_actuels()
+        json.dump({"acteurs": acteurs}, open(os.path.join(os.path.dirname(fichier), "acteurs.blender.json"), "w"))
+        msg_acteurs = f" {len(acteurs)} acteurs envoyés."
     refs = json.loads(sc["soh_refs"])
     tailles = json.loads(sc["soh_tailles"])
     sommets, ignores = {}, 0
@@ -162,12 +204,12 @@ def envoyer():
     if not sommets:
         if os.path.exists(sortie):
             os.remove(sortie)
-        return "Aucun changement par rapport au jeu d'origine."
+        return "Géométrie inchangée." + msg_acteurs
     json.dump({"materiaux": [{"taille": t} for t in tailles], "sommets": list(sommets.values())}, open(sortie, "w"))
     msg = f"{len(sommets)} sommets modifiés envoyés au mod."
     if ignores:
         msg += f" {ignores} sommets ajoutés ignorés (on ne peut que déplacer les sommets existants)."
-    return msg + " Clique « Fabriquer » dans SohModder."
+    return msg + msg_acteurs + " Clique « Fabriquer » dans SohModder."
 
 
 class SOH_OT_envoyer(bpy.types.Operator):
