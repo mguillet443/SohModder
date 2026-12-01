@@ -6,6 +6,7 @@
       textures/<chemin>.<format>.png    textures modifiées (même chemin que la ressource du jeu)
       textes/<langue>.txt      textes modifiés (seuls les messages présents remplacent ceux du jeu)
       modeles/<objet>/<modèle>/  modèles 3D ouverts dans Blender (modele.json, .blend, modele.modif.json)
+      sons/<Nom du son>.wav    sons remplacés (convertis à la bonne fréquence par SohModder)
       scripts/*.cpp            scripts C++ compilés dans SoH
       brut/<chemin>            ressources déjà au format SoH, copiées telles quelles (avancé)
 """
@@ -46,7 +47,7 @@ class Projet:
     @staticmethod
     def creer(dossier, soh, sources="", version="auto"):
         d = Path(dossier).resolve()
-        for sous in ("original", "textures", "textes", "modeles", "scenes", "creations", "scripts", "brut"):
+        for sous in ("original", "textures", "textes", "modeles", "scenes", "creations", "sons", "scripts", "brut"):
             (d / sous).mkdir(parents=True, exist_ok=True)
         (d / "sohmod.toml").write_text(MODELE_TOML.format(nom=d.name, soh=Path(soh).expanduser().resolve(),
                                                           sources=sources, version=version))
@@ -190,6 +191,12 @@ class Projet:
         scenes.appliquer_au_mod(self, A, res, avert)
         from . import creation
         creation.appliquer_au_mod(self, A, res, avert)
+        # sons remplacés
+        from . import sons
+        r = sons.ressources_mod(self.dossier / "sons")
+        if r:
+            res.update(r)
+            avert.append(f"{len(r) // 2} son(s) remplacé(s)")
         # ressources brutes
         for f in sorted((self.dossier / "brut").rglob("*")):
             if f.is_file():
@@ -216,6 +223,56 @@ class Projet:
         out.putpalette(ref.getpalette())
         out.info["transparency"] = ref.info.get("transparency")
         return out
+
+    def importer_image(self, nom, fichier, remplir=True):
+        """N'importe quelle image (n'importe quelle taille) -> texture du jeu prête :
+        redimensionnée à la taille d'origine, convertie dans le format d'origine (palette, gris...)."""
+        import numpy as np
+        A = self.archive
+        fmt, w, h, _ = textures.lire_ressource(A.lire(nom))
+        im = Image.open(fichier)
+        im.load()
+        im = im.convert("RGBA")
+        if remplir:  # garde les proportions : recadre ce qui dépasse
+            r = max(w / im.width, h / im.height)
+            tw, th = max(w, round(im.width * r)), max(h, round(im.height * r))
+            im = im.resize((tw, th), Image.LANCZOS)
+            x0, y0 = (tw - w) // 2, (th - h) // 2
+            im = im.crop((x0, y0, x0 + w, y0 + h))
+        else:
+            im = im.resize((w, h), Image.LANCZOS)
+        if fmt.startswith("ia"):  # gris + transparence (le jeu colorise)
+            out = im.convert("LA")
+        elif fmt.startswith("i"):
+            out = im.convert("L")
+        elif fmt.startswith("rgba"):
+            out = im
+        else:  # ci4 / ci8
+            n = 256 if fmt == "ci8" else 16
+            tlut = self.infos_textures.get(nom, {}).get("tlut_chemin")
+            partagee = tlut and sum(1 for v in self.infos_textures.values() if v.get("tlut_chemin") == tlut) > 1
+            if partagee:  # la palette sert aussi à d'autres textures : on garde ses couleurs
+                out = self._reindexer(nom, fmt, im)
+            else:  # palette neuve, faite pour ton image
+                px = np.array(im)
+                opaque = px[:, :, 3] >= 128
+                trou = not opaque.all()
+                q = im.convert("RGB").quantize(n - trou, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.FLOYDSTEINBERG)
+                idx = np.array(q).astype(np.uint8)
+                pal = q.getpalette()[: 3 * (n - trou)]
+                pal += [0] * (3 * (n - trou) - len(pal))
+                if trou:
+                    idx = idx + 1
+                    idx[~opaque] = 0
+                    pal = [0, 0, 0] + pal
+                out = Image.fromarray(idx, "P")
+                out.putpalette(pal)
+                out.info["transparency"] = bytes([0 if trou else 255] + [255] * (n - 1))
+        dest = self.dossier / "textures" / f"{nom}.{fmt}.png"
+        for vieux in dest.parent.glob(f"{Path(nom).name}.*.png"):
+            vieux.unlink()
+        textures.sauver_png(out, dest)
+        return dest, fmt, w, h
 
     def empaqueter(self, installer=True):
         res, avert = self.ressources()

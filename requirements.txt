@@ -1,3 +1,5 @@
+markdown
 numpy
 pillow
-markdown
+scipy
+soundfile

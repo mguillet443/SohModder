@@ -1,7 +1,7 @@
 SohModder — modifier Ship of Harkinian sans taper de commandes
 ================================================================
 
-SohModder permet de changer les textures, les dialogues, les modèles 3D (avec Blender) et les lieux
+SohModder permet de changer les textures, les dialogues, les sons, les modèles 3D (avec Blender) et les lieux
 (coffres, personnages, ennemis) d'Ocarina of Time dans Ship of Harkinian. On peut même créer de
 nouveaux lieux dans Blender et les relier au jeu.
 
@@ -23,7 +23,7 @@ nouveaux lieux dans Blender et les relier au jeu.
 Décompresse le dossier où tu veux, puis :
     * Windows : double-clic sur « SohModder.bat »
     * Linux   : double-clic sur « SohModder.sh » (ou dans un terminal : ./SohModder.sh)
-La première fois, l'installation prend une minute (il télécharge 3 petites bibliothèques).
+La première fois, l'installation prend une minute (il télécharge quelques bibliothèques).
 
 Au démarrage, SohModder te propose de créer un mod : choisis un dossier vide, puis le dossier où se
 trouve Ship of Harkinian (celui qui contient soh.exe / soh.elf et oot.o2r).
@@ -31,7 +31,7 @@ trouve Ship of Harkinian (celui qui contient soh.exe / soh.elf et oot.o2r).
 
 3. APPRENDRE
 ------------
-Bouton « 📖 Tutos et aide » en haut à droite : 12 tutos pas à pas (premier mod en 10 minutes,
+Bouton « 📖 Tutos et aide » en haut à droite : 14 tutos pas à pas (premier mod en 10 minutes,
 dialogues, modèles 3D dans Blender, scènes, création de lieux...). Ils sont aussi dans le dossier docs/.
 
 

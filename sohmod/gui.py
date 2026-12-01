@@ -3,6 +3,7 @@
 Onglets :
   Textures : chercher une texture du jeu, la voir, la modifier dans ton logiciel de dessin, l'annuler.
   Textes   : chercher un dialogue, le réécrire avec aperçu de la bulle, l'enregistrer.
+  Sons     : écouter les bruitages/voix/instruments, les remplacer par un WAV/MP3/OGG/FLAC.
   Jouer    : vérifier, fabriquer le mod, lancer SoH.
 """
 import io
@@ -113,6 +114,7 @@ class App(tk.Tk):
         self._onglet_textes()
         self._onglet_modeles()
         self._onglet_scenes()
+        self._onglet_sons()
         self._onglet_scripts()
         self._onglet_jouer()
 
@@ -172,6 +174,7 @@ class App(tk.Tk):
         self._liste_modeles.sort(key=lambda n: (not n.endswith("Skel"), n))
         self.filtrer_modeles()
         self.lister_scripts()
+        self.filtrer_sons()
         self.charger_scenes()
         if any((self.projet.dossier / "creations").glob("*/config.json")):
             self._bouton_tester()
@@ -214,7 +217,18 @@ class App(tk.Tk):
         ttk.Button(b, text="✏️  Modifier cette texture", command=self.modifier_texture).pack(side="left")
         ttk.Button(b, text="🔄 Recharger l'aperçu", command=self.voir_texture).pack(side="left", padx=4)
         ttk.Button(b, text="↩️  Annuler ma modif", command=self.annuler_texture).pack(side="left")
+        b = ttk.Frame(droite)
+        b.pack(anchor="w")
+        ttk.Button(b, text="📥 Importer une image (n'importe quelle taille)…", command=self.importer_image).pack(side="left")
+        ttk.Button(b, text="🧊 Voir sur le modèle 3D", command=self.voir_sur_modele).pack(side="left", padx=4)
+        self.var_remplir = tk.BooleanVar(value=True)
+        ttk.Checkbutton(droite, text="garder les proportions de l'image (recadre ce qui dépasse ; sinon étire)",
+                        variable=self.var_remplir).pack(anchor="w", pady=(4, 0))
         ttk.Label(droite, wraplength=520, foreground="#555", text=(
+            "« Importer une image » : prends n'importe quel PNG/JPG (photo, dessin…), SohModder le met à la bonne taille "
+            "et dans le bon format tout seul (palette, gris…).\n"
+            "« Voir sur le modèle 3D » : ouvre dans Blender le modèle qui porte cette texture. Blender affiche TES textures "
+            "et se met à jour tout seul chaque fois que tu enregistres ton dessin.\n\n"
             "« Modifier » copie la texture dans ton mod et l'ouvre dans ton logiciel de dessin. "
             "Dessine, enregistre (même nom, même taille), puis « Recharger l'aperçu ». "
             "Les textures grises (formats i/ia) sont colorisées par le jeu : dessine en niveaux de gris.")
@@ -293,6 +307,55 @@ class App(tk.Tk):
             p.unlink()
             self.filtrer_textures()
             self.voir_texture()
+
+    def importer_image(self):
+        nom = self.texture_choisie()
+        if not nom:
+            messagebox.showinfo("Importer", "Choisis d'abord à gauche la texture à remplacer.")
+            return
+        f = filedialog.askopenfilename(title="Image à mettre à la place",
+                                       filetypes=[("Images", "*.png *.jpg *.jpeg *.webp *.bmp *.gif"), ("Tout", "*")])
+        if not f:
+            return
+        try:
+            dest, fmt, w, h = self.projet.importer_image(nom, f, self.var_remplir.get())
+        except Exception as e:
+            messagebox.showerror("Importer", f"Image illisible : {e}")
+            return
+        self.filtrer_textures()
+        self.voir_texture()
+        gris = " (en gris : le jeu la colorise)" if fmt.startswith("i") else ""
+        self.dire(f"Image importée : {w}×{h}, format {fmt}{gris}.")
+
+    def _modele_de_texture(self, nom):
+        """Trouve le modèle (squelette de préférence) qui utilise cette texture."""
+        import struct
+        from .modeles import crc64
+        parts = nom.split("/")
+        if parts[0] != "objects" or len(parts) < 3:
+            return None
+        h = crc64(nom)
+        motif = struct.pack("<II", h >> 32, h & 0xFFFFFFFF)
+        A = self.projet.archive
+        noms = A.noms(f"objects/{parts[1]}/")
+        dls = [n for n in noms if n.endswith("DL") and motif in A.lire(n)]
+        if not dls:
+            return None
+        skels = sorted(n for n in noms if n.endswith("Skel"))
+        return skels[0] if skels else dls[0]
+
+    def voir_sur_modele(self):
+        nom = self.texture_choisie()
+        if not nom:
+            return
+        m = self._modele_de_texture(nom)
+        if not m:
+            messagebox.showinfo("Voir en 3D", "Je ne trouve pas de modèle 3D qui utilise cette texture.\n"
+                                "(Textures de décor : ouvre la scène en 3D depuis l'onglet Scènes, "
+                                "Blender y affiche aussi tes textures.)")
+            return
+        self.ouvrir_blender(m)
+        self.dire(f"Ouverture de {m.split('/')[-1]} dans Blender — tes textures s'y mettent à jour à chaque enregistrement.")
 
     # ================================================================ TEXTES
     def _onglet_textes(self):
@@ -514,8 +577,8 @@ class App(tk.Tk):
         sel = self.liste_mod3d.curselection()
         return self._mod3d[sel[0]] if sel else None
 
-    def ouvrir_blender(self):
-        nom = self.modele_choisi()
+    def ouvrir_blender(self, nom=None):
+        nom = nom or self.modele_choisi()
         if not nom:
             return
         d = self._dossier_modele(nom)
@@ -545,6 +608,135 @@ class App(tk.Tk):
         if nom and messagebox.askyesno("Annuler", f"Supprimer tes modifications 3D de {nom.split('/')[-1]} ?"):
             shutil.rmtree(self._dossier_modele(nom), ignore_errors=True)
             self.filtrer_modeles()
+
+    # ================================================================ SONS
+    def _onglet_sons(self):
+        f = ttk.Frame(self.onglets, padding=6)
+        self.onglets.add(f, text="  🔊 Sons  ")
+        gauche = ttk.Frame(f)
+        gauche.pack(side="left", fill="y")
+        ttk.Label(gauche, text="Chercher (ex. Adult Link, Navi, Chicken, Door, Sword) :").pack(anchor="w")
+        self.var_son = tk.StringVar()
+        e = ttk.Entry(gauche, textvariable=self.var_son, width=48)
+        e.pack(fill="x")
+        e.bind("<KeyRelease>", lambda _e: self.filtrer_sons())
+        self.var_sons_modif = tk.BooleanVar()
+        ttk.Checkbutton(gauche, text="seulement mes sons remplacés", variable=self.var_sons_modif,
+                        command=self.filtrer_sons).pack(anchor="w")
+        self.liste_sons = tk.Listbox(gauche, width=60, height=30, activestyle="none")
+        self.liste_sons.pack(fill="y", expand=True, pady=4)
+        self.liste_sons.bind("<<ListboxSelect>>", lambda _e: self.voir_son())
+        self.liste_sons.bind("<Double-1>", lambda _e: self.ecouter_son(False))
+        droite = ttk.Frame(f, padding=(10, 0))
+        droite.pack(side="left", fill="both", expand=True)
+        self.lbl_son = ttk.Label(droite, text="Choisis un son à gauche (double-clic pour l'écouter).", wraplength=520)
+        self.lbl_son.pack(anchor="w")
+        b = ttk.Frame(droite)
+        b.pack(anchor="w", pady=8)
+        ttk.Button(b, text="▶️ Écouter l'original", command=lambda: self.ecouter_son(False)).pack(side="left")
+        ttk.Button(b, text="▶️ Écouter le mien", command=lambda: self.ecouter_son(True)).pack(side="left", padx=4)
+        b = ttk.Frame(droite)
+        b.pack(anchor="w")
+        ttk.Button(b, text="🎵 Remplacer par un fichier…", command=self.remplacer_son).pack(side="left")
+        ttk.Button(b, text="💾 Exporter l'original en WAV…", command=self.exporter_son).pack(side="left", padx=4)
+        ttk.Button(b, text="↩️  Remettre l'original", command=self.annuler_son).pack(side="left")
+        ttk.Label(droite, wraplength=520, foreground="#555", text=(
+            "Ce sont tous les bruitages, cris, voix et instruments du jeu (449). "
+            "« Remplacer » accepte WAV, MP3, OGG ou FLAC : SohModder le convertit tout seul "
+            "(mono, bonne fréquence, volume réglé) et le range dans le dossier sons/ de ton mod.\n\n"
+            "Astuce : garde une durée proche de l'original pour les bruitages courts. "
+            "Les instruments servent aux musiques : en remplacer un change toutes les musiques qui l'utilisent !")
+        ).pack(anchor="w", pady=10)
+
+    def filtrer_sons(self):
+        if not self.projet:
+            return
+        from . import sons
+        if not hasattr(self, "_liste_sons_jeu") or self._sons_de is not self.projet:
+            self._liste_sons_jeu, self._sons_de = sons.liste(self.projet.archive), self.projet
+        q = self.var_son.get().lower().split()
+        d = self.projet.dossier / "sons"
+        mod = {p.stem for p in d.glob("*.wav")} if d.is_dir() else set()
+        self._sons = [(n, c) for n, c in self._liste_sons_jeu if all(w in n.lower() for w in q)
+                      and (not self.var_sons_modif.get() or n in mod)]
+        self.liste_sons.delete(0, "end")
+        for n, _ in self._sons:
+            self.liste_sons.insert("end", ("★ " if n in mod else "   ") + n)
+
+    def son_choisi(self):
+        sel = self.liste_sons.curselection()
+        return self._sons[sel[0]] if sel else (None, None)
+
+    def _wav_mod(self, nom):
+        return self.projet.dossier / "sons" / f"{nom}.wav"
+
+    def voir_son(self):
+        from . import sons
+        nom, chemin = self.son_choisi()
+        if not nom:
+            return
+        hz = sons.frequence(self.projet.archive, chemin)
+        txt = f"{nom}\nfréquence d'origine : {hz} Hz"
+        w = self._wav_mod(nom)
+        if w.exists():
+            import wave
+            with wave.open(str(w)) as x:
+                txt += f"\n★ remplacé par ton son ({x.getnframes() / x.getframerate():.2f} s)"
+        self.lbl_son.config(text=txt)
+
+    def ecouter_son(self, le_mien):
+        from . import sons
+        nom, chemin = self.son_choisi()
+        if not nom:
+            return
+        try:
+            if le_mien:
+                f = self._wav_mod(nom)
+                if not f.exists():
+                    self.dire("Tu n'as pas encore remplacé ce son.")
+                    return
+            else:
+                f = Path(self.projet.dossier / "original" / "sons" / f"{nom}.wav")
+                f.parent.mkdir(parents=True, exist_ok=True)
+                sons.exporter_wav(self.projet.archive, chemin, f)
+            sons.jouer(f)
+        except Exception as e:
+            messagebox.showerror("Écouter", str(e))
+
+    def exporter_son(self):
+        from . import sons
+        nom, chemin = self.son_choisi()
+        if not nom:
+            return
+        f = filedialog.asksaveasfilename(defaultextension=".wav", initialfile=f"{nom}.wav", filetypes=[("WAV", "*.wav")])
+        if f:
+            sons.exporter_wav(self.projet.archive, chemin, f)
+            self.dire(f"Exporté : {f}")
+
+    def remplacer_son(self):
+        from . import sons
+        nom, chemin = self.son_choisi()
+        if not nom:
+            messagebox.showinfo("Remplacer", "Choisis d'abord à gauche le son à remplacer.")
+            return
+        f = filedialog.askopenfilename(title=f"Son à mettre à la place de « {nom} »",
+                                       filetypes=[("Sons", "*.wav *.mp3 *.ogg *.flac"), ("Tout", "*")])
+        if not f:
+            return
+        try:
+            duree = sons.preparer_remplacement(f, self._wav_mod(nom), sons.frequence(self.projet.archive, chemin))
+        except Exception as e:
+            messagebox.showerror("Remplacer", f"Son illisible : {e}")
+            return
+        self.filtrer_sons()
+        self.dire(f"« {nom} » remplacé ({duree:.2f} s). Fabrique le mod pour l'entendre en jeu.")
+
+    def annuler_son(self):
+        nom, _ = self.son_choisi()
+        w = nom and self._wav_mod(nom)
+        if w and w.exists() and messagebox.askyesno("Remettre l'original", f"Supprimer ton son pour « {nom} » ?"):
+            w.unlink()
+            self.filtrer_sons()
 
     # ================================================================ SCÈNES / MAP
     COULEURS_CAT = {"EN_BOX": "#f0c000", "EN_ITEM00": "#f0e060", "OBJ_TSUBO": "#c08040", "EN_KUSA": "#40a040"}

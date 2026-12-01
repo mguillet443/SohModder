@@ -171,6 +171,25 @@ class Modeles:
             self._hash = {crc64(n): n for n in self.A.noms()}
         return self._hash
 
+    def texture_dynamique(self, dl, segment):
+        """Yeux (segment 8) et bouche (segment 9) choisis par le jeu : on montre la version « ouverte » / n°1
+        de l'objet, pour voir le visage (et tes textures de visage) dans Blender."""
+        parts = dl.split("/")
+        if len(parts) < 3 or segment not in (8, 9):
+            return None
+        cle = (parts[1], segment)
+        if not hasattr(self, "_dyn"):
+            self._dyn = {}
+        if cle not in self._dyn:
+            noms = [n for n in self.A.noms(f"{parts[0]}/{parts[1]}/") if n.endswith("Tex")]
+            mot, pref = ("eye", ("open", "1")) if segment == 8 else ("mouth", ("1", "closed", "normal"))
+            cands = [n for n in noms if mot in n.split("/")[-1].lower()]
+            adulte = "adult" in dl.lower()
+            cands.sort(key=lambda n: (("adult" in n.lower()) != adulte,
+                                      not any(p in n.split("/")[-1].lower() for p in pref), n))
+            self._dyn[cle] = cands[0] if cands else None
+        return self._dyn[cle]
+
     def triangles(self, dl, sortie=None, vu=None):
         """Parcourt une display list (et celles qu'elle appelle). -> liste de triangles
         (texture, [(chemin_sommets, index) x3], éclairé?)."""
@@ -214,7 +233,7 @@ class Modeles:
                     texture_prec, texture = texture, self.par_hash.get((suite[0] << 32) | suite[1])
                     tris_depuis_image = False
             elif op == 0xFD:  # G_SETTIMG classique : texture choisie pendant le jeu (yeux, bouche...)
-                texture_prec, texture = texture, None
+                texture_prec, texture = texture, self.texture_dynamique(dl, w1 >> 24)
                 tris_depuis_image = False
             elif op == 0xF0:  # G_LOADTLUT : l'image chargée était la palette, pas la texture
                 texture = texture_prec
@@ -359,7 +378,8 @@ class Modeles:
         return None
 
     def _exporter_texture(self, tex, dossier, n):
-        mat = {"id": n, "nom": "sans_texture" if not tex else tex.split("/")[-1], "image": None, "taille": [32, 32]}
+        mat = {"id": n, "nom": "sans_texture" if not tex else tex.split("/")[-1], "image": None, "taille": [32, 32],
+               "ressource": tex or ""}
         if tex and tex in self.A:
             fmt, w, h, brut = textures.lire_ressource(self.A.lire(tex))
             pal = None

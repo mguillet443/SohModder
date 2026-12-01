@@ -44,6 +44,8 @@ def chemin_json():
 def materiau(m):
     mat = bpy.data.materials.new(m["nom"])
     mat.use_nodes = True
+    mat["soh_tex"] = m.get("ressource") or ""
+    mat["soh_img_orig"] = m.get("image") or ""
     nt = mat.node_tree
     bsdf = nt.nodes.get("Principled BSDF")
     if m.get("image") and os.path.exists(m["image"]):
@@ -258,6 +260,89 @@ class SOH_PT_panneau(bpy.types.Panel):
             b.label(text=t)
 
 
+# ======================================================================== APERÇU DES TEXTURES DU MOD
+_VUES = {}  # chemin d'image -> date de modification déjà affichée
+
+
+def racine_projet():
+    sc = bpy.context.scene
+    f = sc.get("soh_json") or sc.get("soh_creation") or bpy.data.filepath
+    p = os.path.dirname(os.path.abspath(f)) if f else ""
+    while p and p != os.path.dirname(p):
+        if os.path.exists(os.path.join(p, "sohmod.toml")):
+            return p
+        p = os.path.dirname(p)
+    return None
+
+
+def index_textures_mod(racine):
+    """{chemin de ressource: png, nom court: png} pour les textures de textures/ du projet."""
+    base = os.path.join(racine, "textures")
+    par_chemin, par_nom = {}, {}
+    for dp, _, fs in os.walk(base):
+        for f in fs:
+            if f.endswith(".png") and f.count(".") >= 2:
+                court = f.rsplit(".", 2)[0]
+                rel = os.path.relpath(os.path.join(dp, court), base).replace(os.sep, "/")
+                par_chemin[rel] = par_nom[court] = os.path.join(dp, f)
+    return par_chemin, par_nom
+
+
+def textures_mod(forcer=False):
+    """Met sur le modèle les textures de TON mod (et revient à l'original si tu la supprimes).
+    Appelé toutes les 1,5 s : dessine dans GIMP/Krita, enregistre, Blender se met à jour."""
+    try:
+        sc = bpy.context.scene
+        racine = racine_projet()
+        if not racine:
+            return 1.5
+        actif = getattr(sc, "soh_apercu_mod", True)
+        par_chemin, par_nom = index_textures_mod(racine) if actif else ({}, {})
+        for mat in bpy.data.materials:
+            if not mat.node_tree:
+                continue
+            noeud = next((n for n in mat.node_tree.nodes if n.type == "TEX_IMAGE"), None)
+            if not noeud:
+                continue
+            if not mat.get("soh_img_orig") and noeud.image:
+                mat["soh_img_orig"] = bpy.path.abspath(noeud.image.filepath)
+            orig = mat.get("soh_img_orig", "")
+            court = os.path.splitext(os.path.basename(orig))[0]
+            cible = par_chemin.get(mat.get("soh_tex", "")) or par_nom.get(court) or orig
+            if not cible or not os.path.exists(cible):
+                continue
+            date = os.path.getmtime(cible)
+            actuelle = bpy.path.abspath(noeud.image.filepath) if noeud.image else ""
+            if os.path.abspath(actuelle) != os.path.abspath(cible):
+                noeud.image = bpy.data.images.load(cible, check_existing=True)
+                noeud.image.reload()
+                _VUES[cible] = date
+            elif forcer or _VUES.get(cible) != date:
+                noeud.image.reload()
+                _VUES[cible] = date
+    except Exception as e:  # ne jamais casser Blender pour un aperçu
+        print("[SohModder] aperçu textures :", e)
+    return 1.5
+
+
+class SOH_OT_textures_mod(bpy.types.Operator):
+    bl_idname = "soh.textures_mod"
+    bl_label = "Recharger mes textures"
+    bl_description = "Réaffiche les textures de ton mod (dossier textures/) sur le modèle"
+
+    def execute(self, context):
+        textures_mod(forcer=True)
+        return {"FINISHED"}
+
+
+def dessiner_apercu(l, context):
+    b = l.box()
+    b.label(text="Textures", icon="TEXTURE")
+    b.prop(context.scene, "soh_apercu_mod", text="Voir les textures de mon mod")
+    b.operator("soh.textures_mod", icon="FILE_REFRESH")
+    b.label(text="(mise à jour auto quand tu enregistres ton dessin)")
+
+
 @bpy.app.handlers.persistent
 def apres_sauvegarde(_):
     if bpy.context.scene.get("soh_json"):
@@ -265,7 +350,9 @@ def apres_sauvegarde(_):
 
 
 def enregistrer():
-    for c in (SOH_OT_envoyer, SOH_PT_panneau):
+    bpy.types.Scene.soh_apercu_mod = bpy.props.BoolProperty(
+        name="Textures du mod", default=True, update=lambda s, c: textures_mod(forcer=True))
+    for c in (SOH_OT_envoyer, SOH_OT_textures_mod, SOH_PT_panneau):
         try:
             bpy.utils.register_class(c)
         except ValueError:
@@ -660,6 +747,7 @@ class SOH_PT_creation(bpy.types.Panel):
         b.label(text="(Ctrl+S exporte aussi)")
         b.label(text="Collision : tout le décor est solide,")
         b.label(text="sauf si tu crées une collection « Collision ».")
+        dessiner_apercu(l, context)
 
 
 def enregistrer_creation():
@@ -689,3 +777,5 @@ if len(_args) >= 2 and _args[0] == "--creer" and not bpy.context.scene.get("soh_
 
 if not bpy.app.background:
     bpy.app.timers.register(afficher_textures, first_interval=1.0)
+    if not bpy.app.timers.is_registered(textures_mod):
+        bpy.app.timers.register(textures_mod, first_interval=2.0, persistent=True)
