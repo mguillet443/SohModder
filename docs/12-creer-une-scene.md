@@ -46,6 +46,30 @@ Tu peux aussi modeler librement avec tous les outils de Blender : extruder, coup
 
 **Murs et sols :** tout ce que tu modèles est **solide**. Pour des collisions plus simples (un mur invisible, un sol de collision simplifié), crée une collection nommée **`Collision`** : les objets qu'elle contient servent de collisions et ne sont pas affichés.
 
+## Relier ta scène au reste du jeu
+
+### Sortir de ta scène vers un autre lieu
+
+Dans l'onglet SohModder, cadre **Sorties vers d'autres lieux** :
+1. Choisis la destination dans **Vers** : Forêt Kokiri, Plaine d'Hyrule, Temple du Temps, un donjon…
+2. Ajoute au curseur 3D :
+   - **Zone de sortie** : un bloc invisible (fil de fer dans Blender). Quand Link marche dedans, il part vers la destination. Déplace-le et agrandis-le (S) pour couvrir un chemin, un trou, le bord d'une falaise…
+   - **Porte** : un encadrement de porte avec une zone de sortie dans l'ouverture. Link passe la porte et part vers la destination.
+
+Tu peux mettre jusqu'à 31 sorties.
+
+### Entrer dans ta scène depuis un lieu du jeu
+
+Dans SohModder, onglet **🗺️ Scènes** :
+1. Choisis un lieu, par exemple la Forêt Kokiri.
+2. Clique sur **🚪 Sorties du lieu…**. La liste montre où mène chaque sortie de ce lieu : *Links House 1* (la porte de la maison de Link), *Bois Perdus*, *Kokiri Shop*…
+3. Remplace la destination d'une sortie par **✨ Ma scène : …**.
+4. **Enregistrer**, puis **Fabriquer et jouer**.
+
+Et voilà : en entrant dans la maison de Link, on arrive dans ta scène. Pour revenir, mets dans ta scène une sortie vers la Forêt Kokiri.
+
+Limite : ta scène n'a qu'**un seul point d'arrivée** (le départ de Link). Toutes les sorties qui y mènent arrivent donc au même endroit.
+
 ## Étape 3 : tester
 
 1. **Ctrl+S** dans Blender : la scène est exportée.

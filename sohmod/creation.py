@@ -233,7 +233,12 @@ def construire(creation, base, archive, sources, dossier_mod):
 
     # --- collisions
     col_chemin = f"{pref}_Collision"
-    res[col_chemin] = collision(creation["collision"], archive, scene_mod)
+    entrees_sortie, zones = [], []
+    for z in creation.get("sorties", []):
+        if z["entree"] not in entrees_sortie:
+            entrees_sortie.append(z["entree"])
+        zones.append((entrees_sortie.index(z["entree"]) + 1, z["triangles"]))
+    res[col_chemin] = collision(creation["collision"], archive, scene_mod, zones[:31])
 
     # --- salle
     salle = archive.lire(salle_mod)
@@ -246,13 +251,15 @@ def construire(creation, base, archive, sources, dossier_mod):
     scene = archive.lire(scene_mod)
     departs = creation.get("departs") or [{"x": 0, "y": 0, "z": 0, "rx": 0, "ry": 0, "rz": 0}]
     res[f"{pref}_scene"] = recomposer(scene, {0x04: cmd_salles([f"{pref}_room_0"]), 0x03: cmd_collision(col_chemin),
-                                              0x00: cmd_departs(departs), 0x06: cmd_entrees(len(departs))},
-                                      supprimer=(0x18, 0x0D, 0x0E, 0x13, 0x17))
+                                              0x00: cmd_departs(departs), 0x06: cmd_entrees(len(departs)),
+                                              0x13: cmd_sorties(entrees_sortie)},
+                                      supprimer=(0x18, 0x0D, 0x0E, 0x17))
     return res
 
 
-def collision(tris, archive, scene_modele):
-    """Ressource de collision : nos triangles + types de sol / caméras copiés de la scène modèle."""
+def collision(tris, archive, scene_modele, sorties=()):
+    """Ressource de collision : nos triangles + types de sol / caméras copiés de la scène modèle.
+    sorties = [(n° de sortie 1..31, triangles)] : zones qui envoient Link vers une autre entrée."""
     sommets, index = [], {}
 
     def idx(p):
@@ -263,44 +270,58 @@ def collision(tris, archive, scene_modele):
         return index[k]
 
     polys = []
-    for t in tris:
+
+    def ajouter(t, type_sol):
         a, b, c = (idx(p) for p in t)
         if len({a, b, c}) < 3:
-            continue
+            return
         pa, pb, pc = sommets[a], sommets[b], sommets[c]
         u = [pb[i] - pa[i] for i in range(3)]
         v = [pc[i] - pa[i] for i in range(3)]
         n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
         lg = math.sqrt(sum(x * x for x in n))
         if lg < 1e-6:
-            continue
+            return
         n = [x / lg for x in n]
         dist = -sum(n[i] * pa[i] for i in range(3))
-        polys.append((0, a, b, c, *(int(round(x * 0x7FFF)) & 0xFFFF for x in n), int(round(dist)) & 0xFFFF))
-    xs = [s[0] for s in sommets] or [0]
-    ys = [s[1] for s in sommets] or [0]
-    zs = [s[2] for s in sommets] or [0]
-    corps = struct.pack("<hhhhhh", min(xs), min(ys), min(zs), max(xs), max(ys), max(zs))
-    corps += struct.pack("<i", len(sommets)) + b"".join(struct.pack("<hhh", *s) for s in sommets)
-    corps += struct.pack("<I", len(polys)) + b"".join(struct.pack("<HHHHHHHH", *p) for p in polys)
-    # fin copiée du modèle : types de sol, caméras (et pas d'eau)
+        polys.append((type_sol, a, b, c, *(int(round(x * 0x7FFF)) & 0xFFFF for x in n), int(round(dist)) & 0xFFFF))
+
+    for t in tris:
+        ajouter(t, 0)
+    # fin copiée du modèle : types de sol, caméras
     cmds = S.lire_commandes(archive.lire(scene_modele))
     modele = archive.lire(next(c["chemin"] for c in cmds if c["id"] == 0x03))
     L = S.Lecteur(modele, TAILLE_ENTETE + 12)
-    nv = L.lire("i")
-    L.k += 6 * nv
-    npoly = L.lire("I")
-    L.k += 16 * npoly
-    debut_fin = L.k
-    ns = L.lire("I")
-    L.k += 8 * ns
-    nc = L.lire("I")
-    L.k += 8 * nc
-    npos = L.lire("i")
-    L.k += 6 * npos
-    queue = modele[debut_fin:L.k]
-    corps += queue + struct.pack("<i", 0)  # pas d'eau
+    n = L.lire("i")
+    L.k += 6 * n
+    n = L.lire("I")
+    L.k += 16 * n
+    n = L.lire("I")
+    types = [L.lire("II") for _ in range(n)]  # (data[1], data[0]) dans l'ordre du fichier
+    debut_cam = L.k
+    n = L.lire("I")
+    L.k += 8 * n
+    n = L.lire("i")
+    L.k += 6 * n
+    cameras = modele[debut_cam:L.k]
+    d1, d0 = types[0]
+    for num, tris_sortie in sorties:
+        types.append((d1, (d0 & ~0x1F00) | ((num & 0x1F) << 8)))  # même sol, avec le n° de sortie
+        for t in tris_sortie:
+            ajouter(t, len(types) - 1)
+    xs = [s_[0] for s_ in sommets] or [0]
+    ys = [s_[1] for s_ in sommets] or [0]
+    zs = [s_[2] for s_ in sommets] or [0]
+    corps = struct.pack("<hhhhhh", min(xs), min(ys), min(zs), max(xs), max(ys), max(zs))
+    corps += struct.pack("<i", len(sommets)) + b"".join(struct.pack("<hhh", *s_) for s_ in sommets)
+    corps += struct.pack("<I", len(polys)) + b"".join(struct.pack("<HHHHHHHH", *p) for p in polys)
+    corps += struct.pack("<I", len(types)) + b"".join(struct.pack("<II", *t) for t in types)
+    corps += cameras + struct.pack("<i", 0)  # pas d'eau
     return Entete(CODES["Collision"]).octets() + corps
+
+
+def cmd_sorties(entrees):
+    return struct.pack("<iI", 0x13, len(entrees)) + b"".join(struct.pack("<H", e & 0xFFFF) for e in entrees)
 
 
 def appliquer_au_mod(projet, archive, res, avert):
@@ -370,7 +391,10 @@ def preparer(projet, emplacement, nom, ambiance):
         vert = sum(g - (r + b) / 2 for r, g, b in px) / len(px)
         if vert > meilleur:
             meilleur, sol = vert, str(p)
+    from . import debug
+    destinations = [{"nom": n.strip("★ "), "entree": e} for e, n in debug.entrees(sources) if n.startswith("★")]
     cfg = {"nom": nom, "emplacement": emplacement, "ambiance": ambiance, "presets": presets,
+           "destinations": destinations,
            "dossier_textures": str(tex_dir), "texture_sol": sol}
     (d / "config.json").write_text(json.dumps(cfg, ensure_ascii=False, indent=1))
     return d / "config.json"

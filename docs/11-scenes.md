@@ -79,5 +79,6 @@ Ce que tu peux faire dans Blender :
 
 - **Quand tu ajoutes un acteur d'un nouveau type** (des Skulltulas dans la forêt Kokiri, par exemple), SohModder ajoute tout seul son « objet » (modèle et textures) aux objets chargés par la salle. Sans ça, l'acteur n'apparaîtrait pas. Le journal affiche alors `+1 objet(s) chargé(s)`.
 - **Attention à la mémoire :** trop d'acteurs ou d'objets différents dans une salle peut faire ramer le jeu ou empêcher certains acteurs d'apparaître.
-- **Les portes entre salles et les points d'arrivée** ne sont pas encore modifiables.
+- **Où mènent les portes et les chemins d'un lieu :** bouton **🚪 Sorties du lieu…** en haut de l'onglet. Tu peux rediriger n'importe quelle sortie vers un autre lieu, ou vers ta propre scène (voir [le tuto 12](12-creer-une-scene.md)).
+- **Les points d'arrivée** ne sont pas encore modifiables.
 - **↩️ Remettre d'origine** efface tes modifications de cette version de la salle.

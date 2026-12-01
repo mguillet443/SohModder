@@ -556,6 +556,7 @@ class App(tk.Tk):
         ttk.Button(haut, text="🧊 Ouvrir en 3D (Blender)", command=self.scene_blender).pack(side="left", padx=6)
         ttk.Button(haut, text="↩️  Remettre d'origine", command=self.scene_annuler).pack(side="left")
         ttk.Button(haut, text="✨ Créer une nouvelle scène…", command=self.creer_scene).pack(side="right")
+        ttk.Button(haut, text="🚪 Sorties du lieu…", command=self.sorties_lieu).pack(side="right", padx=4)
 
         bas = ttk.Frame(f)
         bas.pack(fill="both", expand=True, pady=6)
@@ -900,6 +901,60 @@ class App(tk.Tk):
                                                                      "Effacer tes modifications de cette version de la salle ?"):
             shutil.rmtree(scenes.dossier_couche(self.projet, self._ressource), ignore_errors=True)
             self.choisir_couche()
+
+    # --- sorties d'un lieu
+    def _noms_entrees(self):
+        from . import creation
+        noms = {e: n.strip("★ ") for e, n in debug.entrees(self._sources())}
+        for d in (self.projet.dossier / "creations").glob("*/config.json"):
+            cfg = json.loads(d.read_text())
+            e = creation.entree_emplacement(self._sources(), cfg["emplacement"])
+            noms[e] = f"✨ Ma scène : {cfg['nom']}"
+        return noms
+
+    def sorties_lieu(self):
+        if not getattr(self, "_ressource", None):
+            messagebox.showinfo("Choisis un lieu", "Choisis d'abord un lieu en haut.")
+            return
+        scene = scenes.fichier_scene(self._ressource)
+        f = scenes.dossier_couche(self.projet, scene).parent / "_scene" / "sorties.json"
+        f = self.projet.dossier / "scenes" / scene.split("/")[-2] / "_scene" / "sorties.json"
+        sorties = json.loads(f.read_text())["sorties"] if f.exists() else scenes.sorties_scene(self.projet.archive, scene)
+        orig = scenes.sorties_scene(self.projet.archive, scene)
+        noms = self._noms_entrees()
+        choix = sorted(set(noms.values()), key=lambda n: (not n.startswith("✨"), n))
+        par_nom = {v: k for k, v in noms.items()}
+        fen = tk.Toplevel(self)
+        fen.title("Sorties du lieu")
+        fen.transient(self)
+        ttk.Label(fen, padding=8, wraplength=520, text=(
+            "Chaque ligne est une sortie de ce lieu (une porte, un chemin, un trou…), avec l'endroit où elle mène. "
+            "Change la destination pour envoyer Link ailleurs, par exemple dans ta scène créée ✨.")).pack()
+        cadre = ttk.Frame(fen, padding=8)
+        cadre.pack()
+        variables = []
+        for i, e in enumerate(sorties):
+            ttk.Label(cadre, text=f"Sortie {i + 1} (à l'origine : {noms.get(orig[i] if i < len(orig) else e, hex(e))})").grid(
+                row=i, column=0, sticky="w")
+            v = tk.StringVar(value=noms.get(e, f"0x{e:03X}"))
+            ttk.Combobox(cadre, textvariable=v, values=choix, width=40).grid(row=i, column=1, sticky="w", padx=6)
+            variables.append(v)
+
+        def enregistrer():
+            nouv = []
+            for v, e in zip(variables, sorties):
+                t = v.get()
+                nouv.append(par_nom.get(t, int(t, 0) if t.startswith("0x") else e))
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps({"ressource": scene, "sorties": nouv}))
+            fen.destroy()
+            self.dire("Sorties enregistrées. Fabriquer et jouer pour essayer.")
+
+        b = ttk.Frame(fen, padding=8)
+        b.pack()
+        ttk.Button(b, text="💾 Enregistrer", command=enregistrer).pack(side="left")
+        ttk.Button(b, text="↩️ Remettre d'origine", command=lambda: (f.unlink() if f.exists() else None, fen.destroy())).pack(
+            side="left", padx=6)
 
     # --- création de scènes (Blender)
     def creer_scene(self):

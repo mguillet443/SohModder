@@ -365,8 +365,17 @@ def exporter_creation():
     import bmesh
     mats, idx_mat, tris, collision = [], {}, [], []
     a_collection = "Collision" in bpy.data.collections
+    sorties = []
     for ob in bpy.data.objects:
-        if ob.type != "MESH" or ob.name.startswith("#"):
+        if ob.type == "MESH" and ob.get("soh_sortie") is not None:
+            dep = bpy.context.evaluated_depsgraph_get()
+            me = ob.evaluated_get(dep).to_mesh()
+            me.calc_loop_triangles()
+            tz = [[list(vers_jeu(ob.matrix_world @ me.vertices[i].co)) for i in t.vertices] for t in me.loop_triangles]
+            sorties.append({"entree": int(ob["soh_sortie"]), "nom": ob.get("soh_destination", ""), "triangles": tz})
+            ob.evaluated_get(dep).to_mesh_clear()
+    for ob in bpy.data.objects:
+        if ob.type != "MESH" or ob.name.startswith("#") or ob.get("soh_sortie") is not None:
             continue
         dep = bpy.context.evaluated_depsgraph_get()
         me = ob.evaluated_get(dep).to_mesh()
@@ -409,14 +418,16 @@ def exporter_creation():
             yaw = int(round(math.atan2(f.x, -f.y) / math.pi * 32768))
             yaw = (yaw + 32768) % 65536 - 32768
             departs.append({"x": x, "y": y, "z": z, "rx": 0, "ry": yaw, "rz": 0})
-    out = dict(cfg, materiaux=mats, triangles=tris, collision=collision, departs=departs, acteurs=acteurs_actuels())
+    out = dict(cfg, materiaux=mats, triangles=tris, collision=collision, departs=departs, acteurs=acteurs_actuels(),
+               sorties=sorties)
     json.dump(out, open(os.path.join(os.path.dirname(sc_creation()), "creation.json"), "w"))
     avert = []
     if len(tris) > 6000:
         avert.append(f"{len(tris)} triangles : c'est beaucoup pour le jeu (vise moins de 4000)")
     if not departs:
         avert.append("pas de départ de Link : il apparaîtra en (0,0,0)")
-    return f"Scène exportée : {len(tris)} triangles, {len(collision)} pour les collisions, {len(out['acteurs'])} acteurs." + \
+    return f"Scène exportée : {len(tris)} triangles, {len(collision)} pour les collisions, {len(out['acteurs'])} acteurs, " \
+        f"{len(sorties)} sortie(s)." + \
         (" ⚠ " + " ; ".join(avert) if avert else "") + " Dans SohModder : « Tester ma scène »."
 
 
@@ -545,6 +556,63 @@ class SOH_OT_texture(bpy.types.Operator):
         return {"FINISHED"}
 
 
+def destinations_items(self, context):
+    cfg = config_creation()
+    return [(str(d["entree"]), d["nom"], "") for d in (cfg or {}).get("destinations", [])] or [("238", "Forêt Kokiri", "")]
+
+
+def creer_zone(context, loc, taille, nom_dest, entree):
+    """Bloc invisible : quand Link entre dedans, il part vers l'entrée choisie."""
+    bpy.ops.mesh.primitive_cube_add(size=1, location=loc)
+    z = bpy.context.active_object
+    z.scale = taille
+    z.name = f"Sortie → {nom_dest}"
+    z["soh_sortie"] = entree
+    z["soh_destination"] = nom_dest
+    z.display_type = "WIRE"
+    z.show_name = True
+    z.hide_render = True
+    coll = bpy.data.collections.get("Sorties") or bpy.data.collections.new("Sorties")
+    if coll.name not in context.scene.collection.children:
+        context.scene.collection.children.link(coll)
+    for c in list(z.users_collection):
+        c.objects.unlink(z)
+    coll.objects.link(z)
+    return z
+
+
+class SOH_OT_sortie(bpy.types.Operator):
+    bl_idname = "soh.sortie"
+    bl_label = "Zone de sortie"
+    bl_description = "Bloc invisible au curseur : Link qui marche dedans part vers la destination choisie"
+    porte: bpy.props.BoolProperty(default=False)
+
+    def execute(self, context):
+        sc = context.scene
+        entree = int(sc.soh_destination)
+        nom = next((n for k, n, _ in destinations_items(None, context) if k == sc.soh_destination), "?")
+        loc = sc.cursor.location.copy()
+        if self.porte:
+            # encadrement de porte (visible, solide) + zone de sortie dans l'ouverture
+            import bmesh
+            from mathutils import Matrix
+            me = bpy.data.meshes.new("Porte")
+            bm = bmesh.new()
+            for m in (Matrix.LocRotScale((-0.75, 0, 1.25), None, (0.3, 0.4, 2.5)),
+                      Matrix.LocRotScale((0.75, 0, 1.25), None, (0.3, 0.4, 2.5)),
+                      Matrix.LocRotScale((0, 0, 2.65), None, (1.8, 0.4, 0.3))):
+                bmesh.ops.create_cube(bm, size=1, matrix=m)
+            bm.to_mesh(me)
+            bm.free()
+            ob = bpy.data.objects.new(f"Porte → {nom}", me)
+            sc.collection.objects.link(ob)
+            ob.location = loc
+            creer_zone(context, (loc.x, loc.y + 0.3, loc.z + 1.2), (1.2, 0.3, 2.4), nom, entree)
+        else:
+            creer_zone(context, (loc.x, loc.y, loc.z + 1), (2, 2, 2), nom, entree)
+        return {"FINISHED"}
+
+
 class SOH_OT_exporter(bpy.types.Operator):
     bl_idname = "soh.exporter_creation"
     bl_label = "Exporter pour le jeu"
@@ -582,6 +650,12 @@ class SOH_PT_creation(bpy.types.Panel):
         b.operator("soh.ajouter_acteur", icon="ADD")
         b.operator("soh.depart_ici", icon="ARMATURE_DATA")
         b = l.box()
+        b.label(text="Sorties vers d'autres lieux", icon="FORWARD")
+        b.prop(context.scene, "soh_destination", text="Vers")
+        r = b.row(align=True)
+        r.operator("soh.sortie", text="Zone de sortie").porte = False
+        r.operator("soh.sortie", text="Porte").porte = True
+        b = l.box()
         b.operator("soh.exporter_creation", icon="EXPORT")
         b.label(text="(Ctrl+S exporte aussi)")
         b.label(text="Collision : tout le décor est solide,")
@@ -590,7 +664,8 @@ class SOH_PT_creation(bpy.types.Panel):
 
 def enregistrer_creation():
     bpy.types.Scene.soh_preset = bpy.props.EnumProperty(name="Acteur", items=presets_items)
-    for c in (SOH_OT_ajouter_acteur, SOH_OT_depart_ici, SOH_OT_forme, SOH_OT_eclairage, SOH_OT_texture,
+    bpy.types.Scene.soh_destination = bpy.props.EnumProperty(name="Destination", items=destinations_items)
+    for c in (SOH_OT_sortie, SOH_OT_ajouter_acteur, SOH_OT_depart_ici, SOH_OT_forme, SOH_OT_eclairage, SOH_OT_texture,
               SOH_OT_exporter, SOH_PT_creation):
         try:
             bpy.utils.register_class(c)

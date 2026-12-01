@@ -269,6 +269,7 @@ def appliquer_au_mod(projet, archive, res, avert):
     racine = projet.dossier / "scenes"
     if not racine.is_dir():
         return
+    appliquer_sorties(projet, archive, res, avert)
     sources = projet.conf.get("sources_soh") or "~/Documents/Zelda/soh"
     for info in sorted(racine.rglob("couche.json")):
         d = info.parent
@@ -395,3 +396,39 @@ def exporter_fonds(archive, ressource, dossier):
         f.write_bytes(d[TAILLE_ENTETE + 4:TAILLE_ENTETE + 4 + taille])
         out.append(str(f))
     return out
+
+
+# ------------------------------------------------------------------ sorties d'un lieu (où mènent ses portes/chemins)
+def fichier_scene(ressource_salle):
+    """scenes/shared/spot04_scene/spot04_room_0 -> scenes/shared/spot04_scene/spot04_scene"""
+    d = ressource_salle.rsplit("/", 1)[0]
+    return f"{d}/{d.rsplit('/', 1)[1]}"
+
+
+def sorties_scene(archive, scene):
+    for c in lire_commandes(archive.lire(scene)):
+        if c["id"] == 0x13:
+            d = archive.lire(scene)
+            n = struct.unpack_from("<I", d, c["debut"] + 4)[0]
+            return list(struct.unpack_from(f"<{n}H", d, c["debut"] + 8))
+    return []
+
+
+def sorties_en_octets(entrees):
+    return struct.pack("<iI", 0x13, len(entrees)) + b"".join(struct.pack("<H", e & 0xFFFF) for e in entrees)
+
+
+def appliquer_sorties(projet, archive, res, avert):
+    for f in sorted((projet.dossier / "scenes").glob("*/_scene/sorties.json")):
+        info = json.loads(f.read_text())
+        scene = info["ressource"]
+        if scene not in archive:
+            continue
+        orig = archive.lire(scene)
+        nouv = info["sorties"]
+        if nouv == sorties_scene(archive, scene):
+            continue
+        cmds = lire_commandes(orig)
+        morceaux = [sorties_en_octets(nouv) if c["id"] == 0x13 else orig[c["debut"]:c["fin"]] for c in cmds]
+        res[scene] = orig[:TAILLE_ENTETE] + struct.pack("<I", len(morceaux)) + b"".join(morceaux)
+        avert.append(f"sorties de {f.parent.parent.name} redirigées")
