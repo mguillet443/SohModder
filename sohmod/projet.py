@@ -203,7 +203,7 @@ class Projet:
         creation.appliquer_au_mod(self, A, res, avert)
         # modules supplémentaires (animations, musiques, personnages…) : appliquer_au_mod(projet, archive, res, avert)
         import importlib
-        for nom in ("animations", "musiques", "personnages"):
+        for nom in ("animations", "musiques", "personnages", "createur", "monde"):
             try:
                 mod = importlib.import_module(f".{nom}", __package__)
             except ModuleNotFoundError as e:

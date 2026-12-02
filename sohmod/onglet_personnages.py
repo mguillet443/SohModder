@@ -75,6 +75,8 @@ class OngletPersonnages:
                         variable=self.v_desactive, command=self.lire).grid(row=5, column=0, columnspan=3, sticky="w")
         ttk.Button(self.cadre_perso, text="↩️  Remettre normal", command=self.remettre).grid(
             row=6, column=0, sticky="w", pady=(6, 0))
+        ttk.Button(self.cadre_perso, text="📜 Ajouter un script à ce personnage du jeu",
+                   command=self.ajouter_script).grid(row=6, column=1, columnspan=3, sticky="w", pady=(6, 0))
         ttk.Label(self.cadre_perso, foreground="#555", wraplength=520, justify="left",
                   text="Attention : désactiver un personnage important (porte, PNJ d'une quête) peut bloquer le jeu. "
                        "La taille ne change pas la zone où on le touche.").grid(
@@ -233,6 +235,24 @@ class OngletPersonnages:
             self.d["acteurs"].pop(self.cur, None)
             self.choisir()
             self.remplir_liste()
+
+    def ajouter_script(self):
+        """Crée scripts/<acteur>_script.cpp (s'il n'existe pas) et l'ouvre dans l'onglet Scripts."""
+        if not self.cur or not getattr(self, "projet", None):
+            messagebox.showinfo("Script", "Choisis d'abord un personnage dans la liste.")
+            return
+        f = personnages.creer_script_acteur(self.projet, self.cur)
+        a = self.app
+        a.lister_scripts()
+        if f in a._scripts:
+            i = a._scripts.index(f)
+            a.liste_scr.selection_clear(0, "end")
+            a.liste_scr.selection_set(i)
+            a.ouvrir_script()
+        for t in a.onglets.tabs():
+            if "Scripts" in a.onglets.tab(t, "text"):
+                a.onglets.select(t)
+        a.dire(f"Script {f.name} prêt : écris ce que « {self.libelle(self.cur)} » doit faire, puis Compiler.")
 
     def afficher_link(self):
         l = self.d["link"]

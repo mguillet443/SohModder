@@ -21,6 +21,8 @@ SohModder te permet de modifier les **textures** (images), les **dialogues**, le
 15. [Tuto : modifier une animation (faire lever le bras de Link)](15-animations.md) (10 min)
 16. [Tuto : changer les musiques (un instrument ou un morceau entier)](16-musiques.md) (10 min)
 17. [Tuto : régler les personnages (taille, vitesse, vie, Link)](17-personnages.md) (5 min, demande les sources de SoH)
+18. [Tuto : créer ton propre personnage (qui parle, te suit, te donne un objet, avec ses scripts)](18-creer-un-personnage.md) (20 min, demande les sources de SoH)
+19. [Tuto : modifier un lieu du jeu en 3D (arbres, maison, coffre) avec l'onglet Monde 3D](19-monde-3d.md) (15 min)
 
 ## Le principe en 30 secondes
 

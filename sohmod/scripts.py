@@ -141,6 +141,15 @@ def env_compilation():
     return env
 
 
+def fichiers_a_deployer(projet):
+    """Fichiers C++ du mod à copier dans SoH : scripts/*.cpp et *.h, et les scripts des personnages créés."""
+    out = []
+    for sous, motifs in (("scripts", ("*.cpp", "*.h")), ("personnages_crees", ("*.cpp",))):
+        for m in motifs:
+            out += sorted((projet.dossier / sous).glob(m))
+    return out
+
+
 def deployer(projet):
     """Copie les scripts du mod dans les sources de SoH. -> (dossier de destination, correspondance)"""
     src = projet.conf.get("sources_soh")
@@ -152,7 +161,7 @@ def deployer(projet):
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
     corresp = {}
-    for f in sorted((projet.dossier / "scripts").glob("*.cpp")):
+    for f in fichiers_a_deployer(projet):
         cible = dest / f.name
         shutil.copy(f, cible)
         corresp[str(cible)] = f

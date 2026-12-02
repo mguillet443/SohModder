@@ -66,6 +66,76 @@ Onglet **▶️ Jouer**, puis **Fabriquer et jouer**. Link a une grosse tête. �
 
 Le journal affiche `modèle 3D … : N sommets déplacés, M morceau(x) redessiné(s)`.
 
+## Importer un modèle tout fait (FBX/OBJ/GLB, Mixamo, Sketchfab…)
+
+Tu n'as pas envie de modeler ? Tu peux **remplacer** un modèle du jeu (Link, Ganondorf, une épée…) par un modèle
+déjà fait, trouvé sur internet.
+
+### Où trouver un modèle
+
+- **Mixamo** (mixamo.com, compte Adobe gratuit) : onglet *Characters*, choisis un personnage, **Download**, format
+  **FBX**. Il est déjà prêt à bouger.
+- **Sketchfab** (modèles marqués « Downloadable ») : télécharge en **glTF / GLB** ou **FBX**.
+- N'importe quel fichier **FBX**, **OBJ** ou **GLB/GLTF** convient. (Les `.dae` marchent seulement si ta version de Blender
+  sait encore les lire ; sinon convertis-les en FBX.)
+
+Respecte la licence du modèle (certains demandent de citer l'auteur).
+
+### Étape 1 : choisir quoi remplacer
+
+1. Onglet **🧊 Modèles 3D**, clique sur le modèle du jeu à remplacer :
+   - un personnage `…Skel` (ex. `objects/object_link_boy/gLinkAdultSkel`, Link adulte) ;
+   - ou un objet `…DL` (ex. `objects/object_gi_sword_1/gGiKokiriSwordDL`, l'épée).
+2. Clique sur **📥 Remplacer par un modèle (FBX/OBJ/GLB)…** et choisis ton fichier.
+
+Blender s'ouvre avec le nouveau modèle déjà en place. (Tu peux aussi, dans Blender, ouvrir le panneau **SohModder**
+avec la touche **N** puis cliquer sur **📥 Importer un modèle (FBX/OBJ/GLB)…**.)
+
+### Ce que le programme fait tout seul
+
+- **Taille et place** : le modèle prend la **même hauteur** que le modèle du jeu et se pose au sol au même endroit.
+  (Pour un objet comme une épée, c'est la plus grande longueur qui est ajustée.)
+- **Direction** : il regarde dans le bon sens. S'il est tourné de travers, refais l'import avec l'option
+  **Tourner de 90° / 180° / 270°** (dans la fenêtre de choix du fichier, à droite).
+- **Moins de triangles** : le jeu n'aime pas les modèles lourds. Le nombre de triangles est réduit à environ
+  **1,5 fois celui du modèle d'origine** (3000 au maximum). Tu peux changer ce nombre dans la même fenêtre
+  (**Triangles max**).
+- **Matériaux** : chaque matériau garde son **image de base** (la couleur de la peau, du tissu…). S'il n'y a pas
+  d'image, la **couleur unie** est utilisée.
+- **Personnage** : le modèle est mis **dans la même pose que le personnage du jeu** (les bras le long du corps, etc.),
+  puis chaque morceau de peau est donné **au membre qui doit le porter** (tête, bras, jambe…). Si le modèle a un
+  squelette (comme ceux de Mixamo), on utilise le squelette : « cet os appartient à la cuisse gauche, donc ce morceau
+  suit la cuisse gauche ». Sinon, chaque morceau va au **membre le plus proche**.
+- **Objet** (épée, bouclier…) : tout va dans l'objet unique.
+
+### Corriger la répartition
+
+Dans le panneau **SohModder** (touche **N**), la liste **« Os du modèle -> membre du jeu »** montre où va chaque os.
+Change un membre dans la liste (par exemple envoyer les mains vers `Hand`), puis clique sur
+**Ranger de nouveau les faces**.
+
+Le bouton **Remettre le modèle d'origine** annule l'import.
+
+Tu peux aussi cocher **Garder le modèle d'origine** (dans la fenêtre de choix du fichier) : rien n'est enlevé,
+ton modèle est **ajouté** à l'ancien. Par défaut ce n'est pas coché : l'ancien modèle est remplacé en entier
+(les membres qui ne reçoivent rien deviennent vides : par exemple le fourreau de Link disparaît).
+
+### Étape finale
+
+**Ctrl+S** dans Blender (comme d'habitude), puis **Fabriquer et jouer** dans SohModder.
+
+### À savoir (les limites)
+
+- **Textures réduites à 64×64 maximum** : c'est la limite de la console N64. Elles seront moins nettes que sur ton
+  ordinateur.
+- **Les jointures deviennent rigides** : chaque morceau suit **un seul** membre. Aux coudes et aux genoux, il n'y a
+  plus de peau qui se tord en douceur : les morceaux se croisent un peu. C'est normal.
+- **Les yeux et la bouche** animés de Link, sa tunique colorée par le jeu, etc. ne sont plus là : tu as un nouveau modèle
+  avec ses propres images.
+- Un modèle **très détaillé** devient très simplifié (il faut le réduire : le jeu ne tient pas des dizaines de milliers
+  de triangles). Choisis plutôt un modèle « low poly ».
+- Pour qu'un personnage **bouge avec ses propres mouvements**, voir [les animations Mixamo](15-animations.md).
+
 ## Revenir en arrière
 
 - **Dans Blender :** Ctrl+Z, puis Ctrl+S.

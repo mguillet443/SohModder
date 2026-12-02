@@ -16,6 +16,9 @@ import sys
 
 import bpy
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import blender_import as bi  # importer une animation Mixamo (même dossier)
+
 ECHELLE = 0.01
 LONGUEUR_OS = 8.0  # unités du jeu (juste pour l'affichage)
 FPS = 20
@@ -75,6 +78,8 @@ def afficher_textures():
 
 def chemin_json():
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    if args and args[0] == "--importer-anim":  # animation déjà ouverte + fichier à importer
+        return bpy.context.scene.get(CLE_JSON, "")
     return args[0] if args else bpy.context.scene.get(CLE_JSON, "")
 
 
@@ -272,6 +277,49 @@ def envoyer():
     return f"Animation envoyée au mod ({n} images). Clique « Fabriquer » dans SohModder."
 
 
+def importer_animation(chemin, sur_place=True):
+    """Recopie une animation Mixamo (FBX, BVH, GLB) sur le squelette du jeu."""
+    sc = bpy.context.scene
+    fichier = sc.get(CLE_JSON)
+    if not fichier or not os.path.exists(fichier):
+        raise bi.ErreurImport("Ce fichier n'a pas été ouvert par SohModder (onglet Animations).")
+    anim = json.load(open(fichier))
+    arm = bpy.data.objects.get("Squelette")
+    if arm is None:
+        raise bi.ErreurImport("Squelette introuvable.")
+    noms = noms_os(anim["membres"])
+    repos = json.loads(arm["soh_repos"])
+    images, msg = bi.retarget(chemin, arm, anim["membres"], noms, repos, sur_place)
+    arm.animation_data_clear()
+    appliquer_images(arm, noms, repos, images)
+    sc.render.fps = FPS
+    sc.render.fps_base = 1.0
+    return msg + " Ctrl+S pour envoyer au mod."
+
+
+class SOH_OT_importer_anim(bpy.types.Operator):
+    bl_idname = "soh.importer_anim"
+    bl_label = "💃 Importer une animation (Mixamo FBX, BVH, GLB)…"
+    bl_description = "Remplace l'animation par une animation Mixamo (ou tout FBX/BVH/GLB avec un squelette)"
+
+    filepath: bpy.props.StringProperty(subtype="FILE_PATH")
+    filter_glob: bpy.props.StringProperty(default="*.fbx;*.bvh;*.glb;*.gltf", options={"HIDDEN"})
+    sur_place: bpy.props.BoolProperty(name="Sur place (le jeu déplace le personnage)", default=True)
+
+    def invoke(self, context, event):
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, context):
+        try:
+            msg = importer_animation(self.filepath, self.sur_place)
+        except bi.ErreurImport as e:
+            self.report({"ERROR"}, str(e))
+            return {"CANCELLED"}
+        self.report({"INFO"}, msg)
+        return {"FINISHED"}
+
+
 class SOH_OT_envoyer_anim(bpy.types.Operator):
     bl_idname = "soh.envoyer_anim"
     bl_label = "Envoyer l'animation au mod"
@@ -295,6 +343,10 @@ class SOH_PT_anim(bpy.types.Panel):
     def draw(self, context):
         l = self.layout
         l.operator("soh.envoyer_anim", icon="EXPORT")
+        b0 = l.box()
+        b0.operator("soh.importer_anim")
+        b0.label(text="Mixamo : télécharge en FBX (30 fps).")
+        b0.label(text="Les images sont recalculées à 20 im/s.")
         b = l.box()
         for t in ("1. Clique sur le squelette, puis", "   Ctrl+Tab : mode Pose",
                   "2. Choisis une image (barre du bas)", "3. Clique un os, R pour le tourner",
@@ -314,7 +366,7 @@ def apres_sauvegarde(_):
 
 
 def enregistrer():
-    for c in (SOH_OT_envoyer_anim, SOH_PT_anim):
+    for c in (SOH_OT_envoyer_anim, SOH_OT_importer_anim, SOH_PT_anim):
         try:
             bpy.utils.register_class(c)
         except ValueError:
@@ -328,6 +380,15 @@ def principal():
     f = chemin_json()
     if f and f.endswith(".json") and not bpy.context.scene.get(CLE_JSON):
         construire(f)
+    args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    if "--importer-anim" in args:
+        i = args.index("--importer-anim")
+        opt = dict(a.split("=", 1) for a in args[i + 2:] if "=" in a)
+        try:
+            msg = importer_animation(args[i + 1], opt.get("sur_place", "1") == "1")
+        except bi.ErreurImport as e:
+            msg = f"IMPORT IMPOSSIBLE : {e}"
+        print("[SohModder]", msg)
     if not bpy.app.background:
         bpy.app.timers.register(afficher_textures, first_interval=1.0)
 

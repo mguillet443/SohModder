@@ -295,6 +295,23 @@ class Modeles:
                     parties.append((m.split("/")[-1], mt or [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], info["dl"]))
                     if info.get("dl_loin"):
                         self._loin[info["dl"]] = info["dl_loin"]
+            # tous les membres (même sans modèle) : hiérarchie + pose, pour répartir un modèle importé sur les membres
+            parents = [-1] * len(infos)
+
+            def descendre(i, p):
+                while i != 0xFF and i < len(infos) and infos[i]:
+                    parents[i] = p
+                    descendre(infos[i]["enfant"], i)
+                    i = infos[i]["frere"]
+
+            descendre(0, -1)
+            extra_membres = [{"nom": m.split("/")[-1], "parent": parents[i], "matrice": mats[i]}
+                             for i, m in enumerate(membres) if infos[i] and mats[i]]
+            # (les parents sont des indices dans cette liste : on les convertit)
+            vers = {i: k for k, i in enumerate(i for i in range(len(membres)) if infos[i] and mats[i])}
+            for k, i in enumerate(i for i in range(len(membres)) if infos[i] and mats[i]):
+                extra_membres[k]["parent"] = vers.get(parents[i], -1)
+            return self.exporter_parties(parties, dossier, {"ressource": ressource, "membres": extra_membres})
         else:
             parties.append((ressource.split("/")[-1], [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], ressource))
 
@@ -519,10 +536,12 @@ def regenerer_dl(M, dl, libre, res):
     for t in libre["tris"]:
         b = t.get("bloc", -1)
         if not (0 <= b < len(blocs) and blocs[b]["geo"]):
-            b = next((i for i, x in enumerate(blocs) if x["geo"] and x["tex"] == (t.get("tex") or None)
-                      and x["eclaire"] == (t["sommets"][0].get("col") is None)), None)
-            if b is None:
-                b = next((i for i, x in enumerate(blocs) if x["geo"] and x["tex"] == (t.get("tex") or None)), None)
+            b = None
+            if not t.get("image"):  # une image venue de Blender donne toujours une texture neuve
+                b = next((i for i, x in enumerate(blocs) if x["geo"] and x["tex"] == (t.get("tex") or None)
+                          and x["eclaire"] == (t["sommets"][0].get("col") is None)), None)
+                if b is None:
+                    b = next((i for i, x in enumerate(blocs) if x["geo"] and x["tex"] == (t.get("tex") or None)), None)
         if b is None:
             neufs.setdefault(t.get("image") or t.get("tex") or "", []).append(t)
         else:

@@ -14,6 +14,9 @@ import sys
 import bpy
 import bmesh
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import blender_import as bi  # importer un modèle FBX/OBJ/GLB (même dossier)
+
 ECHELLE = 0.01  # unités du jeu -> mètres Blender
 
 
@@ -38,6 +41,8 @@ def matrice_blender(m):
 
 def chemin_json():
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    if args and args[0] == "--importer":  # modèle déjà ouvert + fichier à importer
+        return bpy.context.scene.get("soh_json", "")
     return args[0] if args else bpy.context.scene.get("soh_json", "")
 
 
@@ -347,6 +352,7 @@ class SOH_PT_panneau(bpy.types.Panel):
     def draw(self, context):
         l = self.layout
         l.operator("soh.envoyer", icon="EXPORT")
+        bi.dessiner_import_modele(l, context)
         b = l.box()
         for t in ("1. Modifie le modèle (mode Édition : Tab)", "   déplace, agrandis, déforme...",
                   "   ajoute (E, subdiviser), supprime : tout marche",
@@ -447,6 +453,7 @@ def apres_sauvegarde(_):
 def enregistrer():
     bpy.types.Scene.soh_apercu_mod = bpy.props.BoolProperty(
         name="Textures du mod", default=True, update=lambda s, c: textures_mod(forcer=True))
+    bi.enregistrer_modele()
     for c in (SOH_OT_envoyer, SOH_OT_textures_mod, SOH_PT_panneau):
         try:
             bpy.utils.register_class(c)
@@ -460,6 +467,8 @@ enregistrer()
 f = chemin_json()
 if f and f.endswith(".json") and not bpy.context.scene.get("soh_json"):
     construire(f)
+if "--" in sys.argv:
+    bi.importer_au_demarrage(sys.argv[sys.argv.index("--") + 1:])
 
 
 # ======================================================================== MODE CRÉATION DE SCÈNE

@@ -3,7 +3,7 @@ import shutil
 import subprocess
 import tkinter as tk
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
 from . import animations as an
 
@@ -43,12 +43,16 @@ class OngletAnimations:
         b.pack(anchor="w", pady=10)
         ttk.Button(b, text="🎬 Ouvrir dans Blender", command=self.ouvrir_blender).pack(side="left")
         ttk.Button(b, text="↩️ Annuler ma modif", command=self.annuler).pack(side="left", padx=4)
+        ttk.Button(b, text="💃 Remplacer par une animation Mixamo…", command=self.importer_mixamo).pack(side="left", padx=4)
         ttk.Label(d, wraplength=480, foreground="#555", text=(
             "Dans Blender : clique sur le squelette, Ctrl+Tab pour le mode Pose, clique un os, R pour le tourner, "
             "I pour insérer une image clé. Ctrl+S envoie l'animation au mod.\n\n"
             "Attention : une animation modifiée change pour TOUS les personnages qui l'utilisent "
             "(par exemple, la marche de Link sert tout le temps).\n"
-            "Ensuite : Fabriquer et jouer.")).pack(anchor="w")
+            "Ensuite : Fabriquer et jouer.\n\n"
+            "💃 Animation Mixamo : télécharge une animation sur mixamo.com (format FBX, 30 fps), choisis une animation "
+            "du jeu à remplacer (ex. la marche de Link), puis clique le bouton. Les mouvements sont recopiés sur "
+            "les membres du personnage (recalculés à 20 images par seconde). Détails : docs/15-animations.md.")).pack(anchor="w")
         self.lbl = ttk.Label(d, wraplength=480)
         self.lbl.pack(anchor="w", pady=10)
 
@@ -116,7 +120,27 @@ class OngletAnimations:
             self.liste_an.insert("end", ("★ " if sq and self._modifiee(sq, a) else "   ") + a.split("/")[-1])
 
     # ------------------------------------------------------------ actions
-    def ouvrir_blender(self):
+    def importer_mixamo(self):
+        sq, a = self.squelette(), self.animation()
+        if not sq or not a:
+            messagebox.showinfo("Animations", "Choisis d'abord un personnage, puis l'animation du jeu à remplacer.")
+            return
+        f = filedialog.askopenfilename(title="Animation Mixamo (FBX, BVH ou GLB)", filetypes=[
+            ("Animations", "*.fbx *.bvh *.glb *.gltf"), ("Tous les fichiers", "*.*")])
+        if not f:
+            return
+        d = an.dossier_animation(self.projet, sq, a)
+        d.mkdir(parents=True, exist_ok=True)
+        copie = d / ("import_" + Path(f).name)  # Blender (flatpak) voit sûrement le dossier du projet
+        try:
+            shutil.copyfile(f, copie)
+        except OSError as e:
+            messagebox.showerror("Animations", f"Impossible de copier le fichier : {e}")
+            return
+        self.ouvrir_blender(["--importer-anim", str(copie)])
+
+    def ouvrir_blender(self, extra=None):
+        extra = extra or []
         sq, a = self.squelette(), self.animation()
         if not sq or not a:
             messagebox.showinfo("Animations", "Choisis un personnage, puis une animation.")
@@ -126,7 +150,7 @@ class OngletAnimations:
         script = str(Path(__file__).resolve().parent / "blender_anim.py")
         blend = d / "anim.blend"
         if blend.exists():
-            args = [str(blend), "--python", script]
+            args = [str(blend), "--python", script] + (["--"] + extra if extra else [])
         else:
             self.app.dire("Extraction de l'animation…")
             try:
@@ -134,7 +158,7 @@ class OngletAnimations:
             except Exception as e:
                 messagebox.showerror("Animations", f"Extraction impossible : {e}")
                 return
-            args = ["--python", script, "--", str(j)]
+            args = ["--python", script, "--", str(j)] + extra
         try:
             subprocess.Popen(commande_blender(args), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except FileNotFoundError as e:

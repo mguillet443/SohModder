@@ -42,6 +42,57 @@ Retourne dans SohModder, clique sur **Fabriquer** puis lance le jeu. Link marche
 
 Pour revenir à l'animation du jeu : onglet **🎬 Animations**, sélectionne l'animation et clique sur **↩️ Annuler ma modif**.
 
+## Animations Mixamo (et autres animations toutes faites)
+
+Tu peux donner à un personnage du jeu (Link, Ganondorf…) une animation **toute faite** : une danse, une course, un
+saut… Le plus simple est d'utiliser **Mixamo**.
+
+### Étape 1 : télécharger l'animation
+
+1. Va sur **mixamo.com** et connecte-toi (compte Adobe gratuit).
+2. Choisis un **personnage** (n'importe lequel : seul son squelette compte), puis une **animation** dans la liste
+   (essaie « Walking », « Running », « Hip Hop Dancing »…).
+3. Clique sur **Download**. Choisis :
+   - **Format : FBX** ;
+   - **Skin : Without Skin** (sans le corps : le fichier est plus léger, c'est suffisant) ;
+   - **Frames per second : 30** ;
+   - pour une marche ou une course, coche **In Place** (le personnage reste sur place).
+4. Garde le fichier `.fbx`.
+
+Les fichiers **BVH** ou **GLB** avec un squelette et une animation marchent aussi.
+
+### Étape 2 : l'envoyer au jeu
+
+1. Onglet **🎬 Animations**. Choisis le personnage, puis **l'animation du jeu que tu veux remplacer**
+   (par exemple `gPlayerAnim_link_normal_walk` pour la marche de Link).
+2. Clique sur **💃 Remplacer par une animation Mixamo…** et choisis ton fichier.
+3. Blender s'ouvre avec l'animation de Mixamo déjà recopiée sur les os du personnage.
+   Regarde-la avec la barre d'espace ; tu peux la retoucher comme d'habitude.
+4. **Ctrl+S** pour l'envoyer au mod, puis **Fabriquer et jouer** dans SohModder.
+
+(Dans Blender, tu peux aussi cliquer sur **💃 Importer une animation (Mixamo FBX, BVH, GLB)…** dans le panneau
+**SohModder**, touche **N**.)
+
+### Ce que le programme fait tout seul
+
+- Il associe les os de Mixamo (hanches, colonne, tête, bras, avant-bras, mains, cuisses, jambes, pieds) aux membres du
+  personnage. Les membres sans équivalent (une cape, des cheveux…) gardent leur position d'origine.
+- Il recopie la **rotation** de chaque os, image par image, en tenant compte du fait que le personnage du jeu n'est
+  pas dessiné dans la même pose que le personnage Mixamo (la « T-pose »).
+- Il **recalcule le nombre d'images** : Mixamo tourne à 30 images par seconde, le jeu à 20.
+- Par défaut, l'option **Sur place** est cochée : le déplacement horizontal est ignoré (le jeu déplace lui-même le
+  personnage). Les montées et descentes des hanches (rebonds, accroupissements) sont gardées, à l'échelle du personnage.
+  Tu peux décocher **Sur place** dans la fenêtre de choix du fichier (dans Blender) si tu veux le déplacement.
+
+### À savoir
+
+- Ça marche mieux avec les personnages qui ont **deux bras, deux jambes et une tête** (Link, Ganondorf, les
+  Gorons…). Pour un animal, seuls les os reconnus sont recopiés.
+- Comme toujours, **l'animation remplacée change pour tous ceux qui l'utilisent** (la marche de Link sert à chaque pas).
+- Les animations qui **bougent beaucoup les bras** peuvent faire traverser le corps : Link a un corps plus carré que
+  celui de Mixamo. Retouche la pose dans Blender si besoin.
+- Pour revenir à l'animation d'origine : **↩️ Annuler ma modif**.
+
 ## À savoir
 
 - **Une animation modifiée change pour TOUS les personnages qui l'utilisent.** Par exemple la marche de Link sert à chaque fois qu'il avance.

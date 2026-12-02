@@ -87,7 +87,7 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("SohModder — modifier Ship of Harkinian")
-        self.geometry("1180x820")
+        self.geometry("1400x880")
         self.projet = None
         self._images = []
         self._construire()
@@ -128,7 +128,7 @@ class App(tk.Tk):
 
     # Onglets en modules séparés : sohmod/onglet_<nom>.py avec creer(app, notebook) -> objet ayant charger(projet).
     # Attribut facultatif POSITION (index de l'onglet, ex. 0 = en premier).
-    ONGLETS_EXTRA = ("accueil", "animations", "musiques", "personnages", "explorateur")
+    ONGLETS_EXTRA = ("accueil", "animations", "musiques", "personnages", "createur", "monde3d", "explorateur")
 
     def _onglets_extra(self):
         import importlib
@@ -146,6 +146,8 @@ class App(tk.Tk):
             if pos is not None and len(self.onglets.tabs()) > n_avant:
                 self.onglets.insert(pos, self.onglets.tabs()[-1])
             self._extra.append((nom, obj))
+        for t in self.onglets.tabs():  # étiquettes compactes : 14 onglets doivent tenir
+            self.onglets.tab(t, text=" ".join(self.onglets.tab(t, "text").split()))
         for t in self.onglets.tabs():  # « Jouer » toujours en dernier
             if "Jouer" in self.onglets.tab(t, "text"):
                 self.onglets.insert("end", t)
@@ -584,6 +586,11 @@ class App(tk.Tk):
         b.pack(anchor="w", pady=10)
         ttk.Button(b, text="🧊 Ouvrir dans Blender", command=self.ouvrir_blender).pack(side="left")
         ttk.Button(b, text="↩️  Annuler mes modifs 3D", command=self.annuler_modele).pack(side="left", padx=4)
+
+        def remplacer_modele():
+            from . import importer_modele
+            importer_modele.remplacer(self)
+        ttk.Button(b, text="📥 Remplacer par un modèle (FBX/OBJ/GLB)…", command=remplacer_modele).pack(side="left", padx=4)
         ttk.Label(droite, wraplength=520, foreground="#555", text=(
             "Dans Blender : Tab pour passer en mode Édition, puis déplace, agrandis, déforme les sommets "
             "(G, S, R), change les UV ou peins les couleurs. Ctrl+S envoie les changements au mod "
@@ -591,7 +598,11 @@ class App(tk.Tk):
             "Tu peux tout faire : déplacer, ajouter (E pour extruder, subdiviser…), supprimer, changer les UV "
             "ou mettre ta propre image sur un matériau. Les morceaux dont tu changes la géométrie sont redessinés "
             "en entier ; ils restent attachés à leur membre et suivent donc les animations du jeu.\n"
-            "Les zones blanches sont colorées par le jeu (tunique, etc.).")
+            "Les zones blanches sont colorées par le jeu (tunique, etc.).\n\n"
+            "📥 Modèle tout fait (Mixamo, Sketchfab...) : choisis le modèle du jeu à remplacer, clique le bouton, "
+            "choisis ton fichier FBX / OBJ / GLB. Blender s'ouvre avec le nouveau modèle, à la bonne taille, "
+            "rangé sur les membres du jeu. Attention : les textures sont réduites à 64×64 maximum (limite de la N64) "
+            "et les jointures deviennent rigides (chaque morceau suit un seul membre). Détails : docs/08-modeles-3d.md.")
         ).pack(anchor="w")
         self.lbl_mod3d = ttk.Label(droite, wraplength=520)
         self.lbl_mod3d.pack(anchor="w", pady=10)
@@ -1368,8 +1379,10 @@ class App(tk.Tk):
     def lister_scripts(self):
         self.liste_scr.delete(0, "end")
         self._scripts = sorted(self._dossier_scripts().glob("*.cpp")) if self.projet else []
+        if self.projet:  # les scripts des personnages créés (onglet « Créer un personnage »)
+            self._scripts += sorted((self.projet.dossier / "personnages_crees").glob("*.cpp"))
         for p in self._scripts:
-            self.liste_scr.insert("end", p.name)
+            self.liste_scr.insert("end", ("🧙 " if p.parent.name == "personnages_crees" else "") + p.name)
 
     def nouveau_script(self):
         if not self.projet:

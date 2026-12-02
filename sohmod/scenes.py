@@ -158,8 +158,10 @@ def table_acteurs(sources):
         from . import donnees
         if not donnees.sources_ok(sources):
             t = donnees.tables()
-            _TABLES["acteurs"] = ({int(k): v for k, v in t.get("acteurs", {}).items()}, t.get("objet_acteur", {}),
-                                  t.get("objets", {}))
+            num = {int(k): v for k, v in t.get("acteurs", {}).items() if v != "SOHMOD_PERSO"}
+            from . import createur
+            num[createur.id_acteur(None)] = "SOHMOD_PERSO"  # l'acteur des personnages créés (onglet Créer un personnage)
+            _TABLES["acteurs"] = (num, t.get("objet_acteur", {}), t.get("objets", {}))
             return _TABLES["acteurs"]
         src = Path(sources).expanduser()
         t = (src / "soh/include/tables/actor_table.h").read_text()
@@ -171,11 +173,14 @@ def table_acteurs(sources):
                 objets[m.group(1)] = m.group(2)
         ot = (src / "soh/include/tables/object_table.h").read_text()
         obj_num = {b: int(a, 16) for a, b in re.findall(r"/\* (0x[0-9A-Fa-f]+) \*/\s*DEFINE_OBJECT\w*\(\s*\w+,\s*OBJECT_(\w+)", ot)}
+        from . import createur
+        num[createur.id_acteur(sources)] = "SOHMOD_PERSO"  # l'acteur des personnages créés (onglet Créer un personnage)
         _TABLES["acteurs"] = (num, objets, obj_num)
     return _TABLES["acteurs"]
 
 
 NOMS_FR = {
+    "SOHMOD_PERSO": "Personnage créé (SohModder) : les params = son numéro",
     "EN_BOX": "Coffre", "EN_KUSA": "Herbe", "OBJ_TSUBO": "Jarre", "EN_ITEM00": "Objet au sol (rubis, cœur…)",
     "EN_KO": "Kokiri", "EN_MD": "Mido", "EN_SA": "Saria", "EN_OWL": "Hibou (Kaepora)", "EN_SW": "Skulltula",
     "EN_ST": "Skulltula géante", "EN_DEKUBABA": "Mojo Baba", "EN_DEKUNUTS": "Peste Mojo", "EN_OKUTA": "Octorok",

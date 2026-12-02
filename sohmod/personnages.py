@@ -253,6 +253,90 @@ def generer_script(projet):
     return f
 
 
+MODELE_SCRIPT_ACTEUR = '''// Script pour « {fr} » (acteur ACTOR_{nom}) — ce fichier est à TOI : SohModder ne le réécrit jamais.
+// C'est du C++ compilé dans SoH. Les lignes qui commencent par // sont des commentaires.
+// Chaque fois que le jeu crée, anime ou fait mourir cet acteur, les fonctions ci-dessous sont appelées.
+// « moi » est l'acteur lui-même : il y en a un par exemplaire dans la scène (3 Kokiris = 3 appels).
+//
+// Fonctions françaises disponibles (liste complète dans sohmod_perso_api.h, ou le tuto 18) :
+//   dire(moi, numero_de_message)  remplace le dialogue qui vient de s'ouvrir (numéros : onglet Textes)
+//   aller_vers_link(moi, 2.0f)    avance vers Link (à appeler à chaque image)    arreter(moi)
+//   regarder_link(moi)            se tourne vers Link        distance_link(moi)   distance à Link (100 = 1 m)
+//   drapeau(n) / mettre_drapeau(n)  mémoire « oui / non » de 0 à 255, gardée dans la sauvegarde
+//   placer(moi, x, y, z), changer_taille(moi, 1.5f), jouer_son(moi, NA_SE_...), disparaitre(moi)
+// Tu peux aussi appeler les fonctions de SoH : Rupees_ChangeBy(10), Health_ChangeBy(gPlayState, 0x10)...
+#include "sohmod_perso_api.h"
+
+// Appelée une fois, quand l'acteur apparaît dans la scène.
+static void quand_il_apparait(Actor* moi) {{
+}}
+
+// Appelée 20 fois par seconde, tant que l'acteur est là.
+static void a_chaque_image(Actor* moi) {{
+}}
+
+// Appelée quand Link lui parle (bouton A), juste après que la bulle s'est ouverte.
+static void quand_on_lui_parle(Actor* moi) {{
+    // Exemple : une autre phrase (message 0x1001, regarde dans l'onglet Textes) si Link a beaucoup de rubis
+    // if (gSaveContext.rupees >= 100) {{
+    //     dire(moi, 0x1001);
+    // }}
+}}
+
+// Appelée quand l'acteur est tué (ennemis).
+static void quand_il_meurt(Actor* moi) {{
+    // Exemple : 5 rubis pour Link
+    // Rupees_ChangeBy(5);
+}}
+
+// ---------------------------------------------------------------- branchement sur le jeu (tu n'as pas à y toucher)
+static Actor* sParlant = nullptr; // l'acteur à qui Link est en train de parler
+
+static void Init(void* acteur) {{
+    quand_il_apparait((Actor*)acteur);
+}}
+
+static void Maj(void* acteur) {{
+    Actor* moi = (Actor*)acteur;
+    a_chaque_image(moi);
+    Player* link = gPlayState != NULL ? GET_PLAYER(gPlayState) : NULL;
+    if (link == NULL) {{
+        return;
+    }}
+    bool parle = (link->talkActor == moi) && (link->stateFlags1 & PLAYER_STATE1_TALKING);
+    if (parle && sParlant != moi) {{
+        sParlant = moi;
+        quand_on_lui_parle(moi);
+    }} else if (!parle && sParlant == moi) {{
+        sParlant = nullptr;
+    }}
+}}
+
+static void Mort(void* acteur) {{
+    quand_il_meurt((Actor*)acteur);
+}}
+
+static void Enregistrer() {{
+    GameInteractor::Instance->RegisterGameHookForID<GameInteractor::OnActorInit>(ACTOR_{nom}, Init);
+    GameInteractor::Instance->RegisterGameHookForID<GameInteractor::OnActorUpdate>(ACTOR_{nom}, Maj);
+    GameInteractor::Instance->RegisterGameHookForID<GameInteractor::OnActorKill>(ACTOR_{nom}, Mort);
+}}
+static RegisterShipInitFunc init(Enregistrer);
+'''
+
+
+def creer_script_acteur(projet, nom):
+    """Crée scripts/<acteur>_script.cpp (s'il n'existe pas : on n'écrase jamais) et prépare l'API française.
+    -> chemin du script"""
+    from . import createur
+    f = Path(projet.dossier) / "scripts" / f"{nom.lower()}_script.cpp"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    if not f.exists():
+        f.write_text(MODELE_SCRIPT_ACTEUR.format(nom=nom, fr=nom_francais(nom) or nom))
+    createur.generer(projet)  # l'API (sohmod_perso_api.h) et la mémoire des drapeaux
+    return f
+
+
 def script_deploye(projet):
     """Chemin de la copie du script dans les sources de SoH (là où il est compilé)."""
     src = projet.conf.get("sources_soh")
