@@ -25,6 +25,7 @@ SohModder te permet de modifier les **textures** (images), les **dialogues**, le
 17. [Tuto : régler les personnages (taille, vitesse, vie, Link)](17-personnages.md) (5 min, demande les sources de SoH)
 18. [Tuto : créer ton propre personnage (qui parle, te suit, te donne un objet, avec ses scripts)](18-creer-un-personnage.md) (20 min, demande les sources de SoH)
 19. [Tuto : modifier un lieu du jeu en 3D (arbres, maison, coffre) avec l'onglet Monde 3D](19-monde-3d.md) (15 min)
+20. [Tuto : construire un monde entier (un village, une forêt et un donjon de 3 salles reliés) avec l'onglet Mes lieux](20-un-monde-entier.md) (30 min, demande Blender et les sources de SoH)
 
 ## Le principe en 30 secondes
 
