@@ -218,6 +218,16 @@ class Projet:
         if r:
             res.update(r)
             avert.append(f"{len(r) // 2} son(s) remplacé(s)")
+        # garde-fou : une collision de plus de 8191 sommets fait déborder les numéros (13 bits) -> écran gris en jeu
+        import struct as _st
+        from .archive import Entete
+        for chemin, data in res.items():
+            e = Entete.lire(data[:64]) if len(data) > 80 else None
+            if e and e.nom_type == "Collision":
+                nv = _st.unpack_from("<I", data, 64 + 12)[0]
+                if nv > 8191:
+                    avert.append(f"❌ {chemin} : {nv} sommets de collision (maximum 8191) : le jeu restera sur un écran "
+                                 "gris. Mets « sans_collision » sur les gros objets décoratifs ou simplifie-les.")
         # ressources brutes
         for f in sorted((self.dossier / "brut").rglob("*")):
             if f.is_file():

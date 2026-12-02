@@ -403,8 +403,71 @@ def _octets_commande(data, cmd):
 
 
 # ------------------------------------------------------------------ collision
+# Mémoire de collision du jeu pour nos lieux (scènes de test = taille « normale » de z_bgcheck.c, doublée par SoH) :
+# 0x1CC00 × 2 octets, dont une partie fixe ; le reste = « nœuds » (4 octets) qui rangent chaque triangle dans
+# chaque case de la grille 16 × 4 × 16 qu'il touche. Si ça déborde, le jeu se bloque (écran gris).
+MEM_COLLISION = 0x1CC00 * 2
+GRILLE = (16, 4, 16)
+FIXE_COLLISION = 16 * 4 * 16 * 6 + 1000 * 4 + 1024 * 16 + 1024 * 6 + 0x1500
+
+
+def _noeuds_estimes(tris):
+    """Nombre de nœuds de collision qu'utilisera le jeu (estimation large : boîte englobante de chaque triangle)."""
+    import numpy as np
+    if not tris:
+        return 0, 1
+    t = np.asarray(tris, dtype=np.float64)  # (n, 3, 3)
+    mn, mx = t.reshape(-1, 3).min(0), t.reshape(-1, 3).max(0)
+    taille = np.maximum((mx - mn) / np.array(GRILLE), 1.0)
+    a = np.floor((t.min(1) - mn - 2) / taille).clip(0, np.array(GRILLE) - 1)
+    b = np.floor((t.max(1) - mn + 2) / taille).clip(0, np.array(GRILLE) - 1)
+    cases = ((b - a + 1).prod(1)).sum()
+    budget = (MEM_COLLISION - FIXE_COLLISION - len(tris)) // 4
+    return int(cases), int(budget)
+
+
+MAX_SOMMETS_COLLISION = 8000  # les numéros de sommets d'un polygone de collision tiennent sur 13 bits (8191 max)
+
+
+def _nb_sommets(polys):
+    return len({tuple(int(round(c)) for c in p) for _, _, tri in polys for p in tri})
+
+
+def simplifier_collision(polys, avert, marge=0.8):
+    """Si la collision est trop lourde pour le jeu (trop de sommets ou mémoire de collision pleine : écran gris),
+    fusionne les sommets proches (par type de sol, pour garder sorties, eau, lave...) jusqu'à ce qu'elle tienne.
+    Le décor affiché, lui, garde tous ses détails."""
+    import numpy as np
+    besoin, budget = _noeuds_estimes([p[2] for p in polys])
+    if besoin <= budget * marge and _nb_sommets(polys) <= MAX_SOMMETS_COLLISION:
+        return polys
+    n0, pas = len(polys), 8.0
+    while True:
+        out, vus = [], set()
+        for cle, sortie, tri in polys:
+            q = tuple(tuple(float(v) for v in (np.round(np.asarray(p) / pas) * pas)) for p in tri)
+            if len({q[0], q[1], q[2]}) < 3:
+                continue
+            k = (cle, sortie, tuple(sorted(q)))
+            if k in vus:
+                continue
+            vus.add(k)
+            out.append((cle, sortie, q))
+        besoin, budget = _noeuds_estimes([p[2] for p in out])
+        nv = _nb_sommets(out)
+        if (besoin <= budget * marge and nv <= MAX_SOMMETS_COLLISION) or pas > 400:
+            break
+        pas *= 1.4
+    avert.append(f"collision trop lourde pour le jeu : simplifiée de {n0} à {len(out)} triangles, {nv} sommets "
+                 f"(sommets fusionnés tous les {pas / 100:.2f} m ; le décor affiché n'est pas touché)"
+                 + ("" if besoin <= budget and nv <= 8191 else " — ENCORE TROP LOURDE : enlève la collision des gros objets décoratifs "
+                    "(matériau « sans_collision »)"))
+    return out
+
+
 def collision_lieu(archive, scene_modele, polys, boites_eau, avert):
     """polys = [(clé de type, n° de sortie (0 = aucune), (p1, p2, p3))] -> ressource Collision"""
+    polys = simplifier_collision(polys, avert)
     sommets, index = [], {}
 
     def idx(p):
