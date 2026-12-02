@@ -305,6 +305,15 @@ class Sol:
         r = self.toucher(x, y)
         return r[0] if r else defaut
 
+    def rayon(self, origine, direction):
+        """lancer de rayon quelconque (clic de souris) -> (point touché, normale, type de sol) ou None"""
+        if self.tree is None:
+            return None
+        loc, nor, idx, _ = self.tree.ray_cast(Vector(origine), Vector(direction).normalized())
+        if loc is None:
+            return None
+        return loc, nor, self.cles[idx]
+
 
 def _est_decor_special(ob):
     return any(ob.get(k) is not None for k in ("soh_acteur", "soh_depart", "soh_passage", "soh_sortie")) or \
@@ -569,18 +578,50 @@ def proche_ligne(p, ligne):
     return meilleur
 
 
-def points_courbe(ob, pas=3.0):
-    """polyligne 2D (monde) suivant une courbe Bézier / poly de Blender"""
+def reechantillonner(pts, pas=3.0):
+    """polyligne 2D -> points régulièrement espacés de `pas` mètres (un tracé à la souris en a des centaines : on le simplifie)"""
+    pts = [Vector(p[:2]) for p in pts]
+    if len(pts) < 2:
+        return pts
+    out, reste = [pts[0]], pas
+    for a, b in zip(pts, pts[1:]):
+        seg = b - a
+        L = seg.length
+        if L < 1e-9:
+            continue
+        d = reste
+        while d <= L:
+            out.append(a + seg * (d / L))
+            d += pas
+        reste = d - L
+    if (out[-1] - pts[-1]).length > 0.4 * pas:
+        out.append(pts[-1])
+    else:
+        out[-1] = pts[-1]
+    return out
+
+
+def points_spline(ob, sp, pas=3.0):
+    """polyligne 2D (monde) d'UN trait (spline) d'une courbe Bézier / poly de Blender"""
     from mathutils import geometry
     pts = []
+    if sp.type == "BEZIER":
+        bp = sp.bezier_points
+        for a, b in zip(bp, bp[1:]):
+            pts += [ob.matrix_world @ p for p in geometry.interpolate_bezier(a.co, a.handle_right, b.handle_left, b.co, 12)]
+        if len(bp) == 1:
+            pts.append(ob.matrix_world @ bp[0].co)
+    else:
+        pts += [ob.matrix_world @ Vector(p.co[:3]) for p in sp.points]
+    return reechantillonner([(p.x, p.y) for p in pts], pas) if len(pts) > 1 else []
+
+
+def points_courbe(ob, pas=3.0):
+    """polyligne 2D (monde) suivant une courbe Bézier / poly de Blender (tous ses traits mis bout à bout)"""
+    pts = []
     for sp in ob.data.splines:
-        if sp.type == "BEZIER":
-            bp = sp.bezier_points
-            for a, b in zip(bp, bp[1:]):
-                pts += [ob.matrix_world @ p for p in geometry.interpolate_bezier(a.co, a.handle_right, b.handle_left, b.co, 12)]
-        else:
-            pts += [ob.matrix_world @ Vector(p.co[:3]) for p in sp.points]
-    return densifier([(p.x, p.y) for p in pts], pas) if len(pts) > 1 else []
+        pts += [(p.x, p.y) for p in points_spline(ob, sp, pas)]
+    return [Vector(p) for p in reechantillonner(pts, pas)] if len(pts) > 1 else []
 
 
 def creer_riviere(ob, points, largeur=8.0, profondeur=1.8, plage=True, coll=None):
@@ -908,10 +949,10 @@ def ajouter_depart(coll, loc, cap_deg=0.0):
     return dep
 
 
-def eparpiller(cibles, categorie="arbres", nombre=20, graine=1, espace=None, filtre=None, coll=None):
+def eparpiller(cibles, categorie="arbres", nombre=20, graine=1, espace=None, filtre=None, coll=None, zone=None):
     """place `nombre` acteurs au hasard sur les cases (sélectionnées, sinon toutes) des objets `cibles`, posés sur le sol,
     en évitant l'eau, les chemins, la plage, les pentes raides, l'entrée de Link et les autres acteurs.
-    -> (liste d'objets créés, message)"""
+    zone = contour fermé [(x, y)...] : seulement DANS ce contour. -> (liste d'objets créés, message)"""
     nom_cat, poids = PM.CATEGORIES.get(categorie, PM.CATEGORIES["arbres"])
     poids = [(n, w) for n, w in poids if preset(n) is not None]
     if not poids:
@@ -930,6 +971,10 @@ def eparpiller(cibles, categorie="arbres", nombre=20, graine=1, espace=None, fil
             aire = nor.length / 2
             if aire < 1e-6:
                 continue
+            if zone is not None:
+                cg = (ps[0] + ps[1] + ps[2]) / 3
+                if dist_signee(cg.x, cg.y, zone) < -3.0:
+                    continue
             tris.append((ps, nor.normalized(), aire, cle_materiau(ob, me.polygons[t.polygon_index].material_index),
                          ob.material_slots[me.polygons[t.polygon_index].material_index].material.name
                          if ob.material_slots else ""))
@@ -948,7 +993,7 @@ def eparpiller(cibles, categorie="arbres", nombre=20, graine=1, espace=None, fil
     import bisect
     crees, essais = [], 0
     coll = coll or collection_cible(cibles[0])
-    while len(crees) < nombre and essais < nombre * 60:
+    while len(crees) < nombre and essais < nombre * (400 if zone is not None else 60):
         essais += 1
         k = min(bisect.bisect_left(cum, rnd.random() * tot), len(tris) - 1)
         ps, nor, _, cle, nom_mat = tris[k]
@@ -969,6 +1014,8 @@ def eparpiller(cibles, categorie="arbres", nombre=20, graine=1, espace=None, fil
         if any(math.hypot(p.x - x, p.y - y) < dmin for x, y in deja):
             continue
         if filtre is not None and not filtre(p.x, p.y):
+            continue
+        if zone is not None and not dans_polygone(p.x, p.y, zone):
             continue
         ob = poser_acteur(nom, p.x, p.y, p.z, rnd.uniform(0, 360), coll)
         if ob is None:
@@ -1438,6 +1485,867 @@ def construire_modele(cle, coll=None):
     return f"Modèle « {PM.MODELES[cle][0]} » construit : {n} triangles."
 
 
+# ================================================================================ tracés et zones dessinés à la souris
+# (tout ce bloc se teste sans interface : les opérateurs modaux plus bas ne font que récolter les points du tracé)
+def aire_signee(c):
+    return 0.5 * sum(c[i][0] * c[(i + 1) % len(c)][1] - c[(i + 1) % len(c)][0] * c[i][1] for i in range(len(c)))
+
+
+def dans_polygone(x, y, c):
+    dedans, j = False, len(c) - 1
+    for i in range(len(c)):
+        xi, yi = c[i]
+        xj, yj = c[j]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
+            dedans = not dedans
+        j = i
+    return dedans
+
+
+def dist_contour(x, y, c):
+    """distance du point au bord du contour fermé"""
+    best = 1e18
+    for i in range(len(c)):
+        ax, ay = c[i]
+        bx, by = c[(i + 1) % len(c)]
+        dx, dy = bx - ax, by - ay
+        l2 = dx * dx + dy * dy
+        t = 0.0 if l2 == 0 else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / l2))
+        d = (x - ax - dx * t) ** 2 + (y - ay - dy * t) ** 2
+        if d < best:
+            best = d
+    return math.sqrt(best)
+
+
+def dist_signee(x, y, c):
+    """> 0 dans le contour (distance au bord), < 0 dehors"""
+    d = dist_contour(x, y, c)
+    return d if dans_polygone(x, y, c) else -d
+
+
+def boite_contour(c):
+    xs, ys = [p[0] for p in c], [p[1] for p in c]
+    return min(xs), max(xs), min(ys), max(ys)
+
+
+def centre_contour(c):
+    x0, x1, y0, y1 = boite_contour(c)
+    return (x0 + x1) / 2, (y0 + y1) / 2
+
+
+def rayon_interieur(c):
+    """plus grande distance au bord à l'intérieur du contour (= rayon du plus gros cercle qui y tient)"""
+    x0, x1, y0, y1 = boite_contour(c)
+    pas = max(1.0, max(x1 - x0, y1 - y0) / 70.0)
+    best, y = 0.0, y0
+    while y <= y1:
+        x = x0
+        while x <= x1:
+            if dans_polygone(x, y, c):
+                best = max(best, dist_contour(x, y, c))
+            x += pas
+        y += pas
+    return best
+
+
+def contour_propre(pts, pas=2.0):
+    """points d'un tracé à la souris -> contour FERMÉ lissé, un point tous les `pas` m ; [] s'il est trop petit (< 12 m²)"""
+    q = []
+    for a in pts:
+        a = (float(a[0]), float(a[1]))
+        if not q or math.hypot(a[0] - q[-1][0], a[1] - q[-1][1]) > 0.05:
+            q.append(a)
+    if len(q) > 1 and math.hypot(q[0][0] - q[-1][0], q[0][1] - q[-1][1]) < 0.05:
+        q.pop()
+    if len(q) < 3 or abs(aire_signee(q)) < 12.0:
+        return []
+    c = [(p.x, p.y) for p in reechantillonner(q + [q[0]], pas)]
+    if len(c) > 1 and math.hypot(c[0][0] - c[-1][0], c[0][1] - c[-1][1]) < 0.5 * pas:
+        c.pop()
+    for _ in range(2):    # adoucit les tremblements de la main (moyenne 1-2-1)
+        c = [((c[i - 1][0] + 2 * c[i][0] + c[(i + 1) % len(c)][0]) / 4, (c[i - 1][1] + 2 * c[i][1] + c[(i + 1) % len(c)][1]) / 4)
+             for i in range(len(c))]
+    return c if len(c) >= 3 and abs(aire_signee(c)) >= 12.0 else []
+
+
+def decaler_contour(c, delta):
+    """contour décalé de `delta` m vers l'extérieur (négatif = vers l'intérieur)"""
+    n = len(c)
+    sens = 1.0 if aire_signee(c) > 0 else -1.0
+    out = []
+    for i in range(n):
+        a, b = c[i - 1], c[(i + 1) % n]
+        tx, ty = b[0] - a[0], b[1] - a[1]
+        L = math.hypot(tx, ty) or 1.0
+        out.append((c[i][0] + sens * ty / L * delta, c[i][1] - sens * tx / L * delta))
+    return out
+
+
+def _soulever_autour(pts, zs, bord, c, h_cible, marge=4.0):
+    """relève (en douceur) les sommets plus bas que h_cible dans la boîte du contour : une boîte d'eau est un rectangle"""
+    x0, x1, y0, y1 = boite_contour(c)
+    n = 0
+    for i, p in enumerate(pts):
+        if i in bord or zs[i] >= h_cible:
+            continue
+        dx = max(x0 - p.x, 0.0, p.x - x1)
+        dy = max(y0 - p.y, 0.0, p.y - y1)
+        d = math.hypot(dx, dy)
+        if d < marge and not dans_polygone(p.x, p.y, c):
+            zs[i] += (h_cible - zs[i]) * (1.0 - smooth(d / marge))
+            n += 1
+    return n
+
+
+def _coef_rive(prof_tot):
+    """c tel que smooth(c) = NIVEAU_EAU / prof_tot : où (en part de la pente) la cuvette passe sous l'eau"""
+    cible = NIVEAU_EAU / prof_tot
+    lo, hi = 0.0, 1.0
+    for _ in range(30):
+        m = (lo + hi) / 2
+        if smooth(m) < cible:
+            lo = m
+        else:
+            hi = m
+    return (lo + hi) / 2
+
+
+def creuser_lac_zone(ob, contour, profondeur=2.0, coll=None):
+    """Lac qui suit un CONTOUR dessiné : profondeur selon la distance au bord, rive en pente douce (~30°), au moins 1,5 m d'eau
+    au centre, l'eau commence au contour dessiné. Un lac trop étroit est élargi. -> (objet eau, niveau, profondeur, élargi ?)"""
+    profondeur = max(PROFONDEUR_MIN, profondeur)
+    prof_tot = profondeur + NIVEAU_EAU
+    Lb = 2.5 * prof_tot                      # largeur de la pente de la rive
+    c_rive = _coef_rive(prof_tot)
+    rin = rayon_interieur(contour)
+    decal = max(c_rive * Lb, Lb + 1.5 - rin)   # le contour dessiné est dilaté de (decal - c_rive*Lb) si le lac est trop étroit
+    elargi = decal - c_rive * Lb > 0.3
+    F = max(5.0, 0.8 * Lb)                   # largeur de la rive qui rejoint le terrain d'origine
+    pts = sommets(ob)
+    dedans = [p for p in pts if dist_signee(p.x, p.y, contour) > 0]
+    cx, cy = centre_contour(contour)
+    h0 = sum(p.z for p in dedans) / len(dedans) if dedans else Sol([ob]).hauteur(cx, cy)
+    surface = h0 - NIVEAU_EAU
+    fond = surface - profondeur
+    bord = en_bordure(ob)
+    zs, es = [], []
+    for i, p in enumerate(pts):
+        e = dist_signee(p.x, p.y, contour) + decal
+        es.append(e)
+        z = p.z
+        if i not in bord:
+            if e > 0:
+                z = h0 - (h0 - fond) * smooth(e / Lb)
+            elif e > -F:
+                z = mix(z, h0, 1.0 - smooth(-e / F))
+        zs.append(z)
+    # la surface de l'eau : le contour dilaté, juste assez grand pour que son bord se cache sous la rive
+    eau_c = decaler_contour(contour, decal - 0.5 * c_rive * Lb)
+    _soulever_autour(pts, zs, bord, eau_c, h0 + 0.02)
+    ecrire_z(ob, zs)
+    i_sable = index_materiau(ob, "sable")
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    for f in bm.faces:
+        ce = f.calc_center_median()
+        if dist_signee(ce.x, ce.y, contour) + decal > -2.0 and cle_materiau(ob, f.material_index) != "eau":
+            f.material_index = i_sable
+    bm.to_mesh(ob.data)
+    bm.free()
+    finir_terrain(ob)
+    bm = bmesh.new()
+    liste = eau_c if aire_signee(eau_c) > 0 else eau_c[::-1]
+    vs = [bm.verts.new((x, y, surface)) for x, y in liste]
+    try:
+        bm.faces.new(vs)
+        bmesh.ops.triangulate(bm, faces=list(bm.faces), ngon_method="EAR_CLIP")
+    except ValueError:
+        for f in list(bm.faces):
+            bm.faces.remove(f)
+        m = bm.verts.new((*centre_contour(liste), surface))
+        for k in range(len(vs)):
+            bm.faces.new((m, vs[k], vs[(k + 1) % len(vs)]))
+    eau = nouvel_objet("Eau lac", bm, coll or collection_cible(ob), ["eau"], tile=6.0, ombre=False)
+    return eau, surface, profondeur, elargi
+
+
+def montagne_zone(ob, contour, hauteur=6.0, graine=1, pente_max_deg=34.0):
+    """relief qui suit une ZONE : le terrain monte depuis le bord (pente <= ~38°) jusqu'à un sommet / plateau.
+    -> (hauteur réelle, limitée ?)"""
+    t = math.tan(math.radians(pente_max_deg))
+    rin = rayon_interieur(contour)
+    larg = 1.5 * hauteur / t              # largeur de pente nécessaire
+    limitee = larg > rin
+    if limitee:
+        larg = max(rin, 1.0)
+        hauteur = larg * t / 1.5
+    b = Bruit(graine)
+    pts = sommets(ob)
+    bord = en_bordure(ob)
+    zs = []
+    for i, p in enumerate(pts):
+        sd = dist_signee(p.x, p.y, contour)
+        if sd <= 0 or i in bord:
+            zs.append(p.z)
+            continue
+        irreg = 1.0 + 0.1 * b.fbm(p.x / 6.0, p.y / 6.0, 2)
+        zs.append(p.z + hauteur * smooth(sd / larg) * irreg)
+    ecrire_z(ob, zs)
+    pentes_auto(ob)
+    finir_terrain(ob)
+    return hauteur, limitee
+
+
+def aplanir_zone(ob, contour, niveau=None):
+    """met la zone à plat (hauteur moyenne) avec une rive douce autour : place de village, clairière. -> niveau"""
+    pts = sommets(ob)
+    sds = [dist_signee(p.x, p.y, contour) for p in pts]
+    dedans = [p.z for p, s in zip(pts, sds) if s > 0]
+    cx, cy = centre_contour(contour)
+    if niveau is None:
+        niveau = sum(dedans) / len(dedans) if dedans else Sol([ob]).hauteur(cx, cy)
+    ecart = max([abs(p.z - niveau) for p, s in zip(pts, sds) if s > -12] + [0.0])
+    F = min(20.0, max(5.0, 2.2 * ecart))
+    bord = en_bordure(ob)
+    zs = []
+    for i, (p, s) in enumerate(zip(pts, sds)):
+        if i in bord or s <= -F:
+            zs.append(p.z)
+        else:
+            zs.append(mix(p.z, niveau, 1.0 - smooth(-s / F)) if s <= 0 else niveau)
+    ecrire_z(ob, zs)
+    finir_terrain(ob)
+    return niveau
+
+
+def peindre_zone(ob, contour, role):
+    """donne le type de sol `role` à toutes les cases dont le centre est dans le contour. -> nombre de cases"""
+    i_mat = index_materiau(ob, role)
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    n = 0
+    for f in bm.faces:
+        c = f.calc_center_median()
+        if dist_signee(c.x, c.y, contour) > -0.7 and (role == "eau" or cle_materiau(ob, f.material_index) != "eau"):
+            f.material_index = i_mat
+            n += 1
+    bm.to_mesh(ob.data)
+    bm.free()
+    ob.data.update()
+    return n
+
+
+def aire_zone(contour):
+    return abs(aire_signee(contour))
+
+
+def falaise_ligne(points, hauteur=5.0, graine=1, coll=None, sol=None):
+    """mur rocheux qui suit un tracé : une suite de blocs irréguliers (enfoncés dans le sol) en UN seul objet"""
+    ech = reechantillonner(points, 3.5)
+    if len(ech) < 2:
+        return None
+    sol = sol or Sol()
+    b = Bruit(graine)
+    bm = bmesh.new()
+    for a, c in zip(ech, ech[1:]):
+        L = (c - a).length
+        ang = math.atan2(c.y - a.y, c.x - a.x)
+        m = (a + c) / 2
+        zs = [sol.hauteur(*p) for p in (a, c, m)]
+        z0, z1 = min(zs), max(zs)
+        n0 = len(bm.faces)
+        boite(bm, (m.x, m.y, z0 - 1.0), (L + 0.9, 2.8, hauteur + 1.0 + (z1 - z0)), 0, nu=2.6, sans_dessous=True, angle=ang)
+        pieces = list(bm.faces)[n0:]
+        cen = sum((f.calc_center_median() for f in pieces), Vector()) / len(pieces)
+        bm.normal_update()
+        for f in pieces:
+            if (f.calc_center_median() - cen).dot(f.normal) < 0:
+                f.normal_flip()
+        for v in {v for f in pieces for v in f.verts}:
+            if v.co.z > z0 - 0.5:
+                v.co.x += 0.4 * b.fbm(v.co.x / 3.0 + 9, v.co.y / 3.0 + 4, 2)
+                v.co.y += 0.4 * b.fbm(v.co.x / 3.0 + 2, v.co.z / 3.0 + 7, 2)
+                if v.co.z > z0 + hauteur + (z1 - z0) - 0.3:
+                    v.co.z += 0.6 * b.fbm(v.co.x / 2.0, v.co.y / 2.0, 2)
+    return nouvel_objet("Falaise", bm, coll or collection_cible(), ["pierre"], tile=4.0)
+
+
+# ---------------------------------------------------------------------------------------------- générer (appelé à « Entrée »)
+TRACES = [("riviere", "Rivière", "Creuse un lit avec de l'eau le long du tracé"),
+          ("chemin", "Chemin", "Peint une bande de terre le long du tracé"),
+          ("falaises", "Ligne de falaises", "Un mur rocheux qui suit le tracé")]
+ZONES = [("lac", "Lac", "Une cuvette pleine d'eau qui a la forme dessinée"),
+         ("montagne", "Montagne / plateau", "Le terrain monte à l'intérieur de la zone"),
+         ("foret", "Forêt", "Des arbres (ou buissons, rochers) dans la zone"),
+         ("sol", "Type de sol", "Peint herbe, sable, pierre, glace, lave... dans la zone"),
+         ("aplanir", "Aplanir", "Met la zone à plat (place de village)")]
+CLICS = [("lac", "Lac rond", "Un lac rond"), ("colline", "Colline", "Une bosse ronde"), ("falaise", "Falaise", "Un mur rocheux"),
+         ("rocher", "Rocher", ""), ("arbre", "Arbre", ""), ("buisson", "Buisson", ""), ("coffre", "Coffre", ""),
+         ("panneau", "Panneau", ""), ("villageois", "Villageois", ""), ("depart", "Départ de Link", "Là où Link apparaît")]
+NOMS_TRACES = {k: n for k, n, _ in TRACES}
+NOMS_ZONES = {k: n for k, n, _ in ZONES}
+NOMS_CLICS = {k: n for k, n, _ in CLICS}
+
+REGLAGES = {"largeur": 6.0, "profondeur": 2.0, "hauteur": 6.0, "graine": 1, "nombre": 0, "categorie": "arbres", "sol": "sable"}
+
+
+def _reglages(r=None):
+    d = dict(REGLAGES)
+    d.update(r or {})
+    return d
+
+
+def generer_trace(type_, traits, reglages=None, ter=None):
+    """génère l'élément `type_` (riviere, chemin, falaises) le long de chaque tracé (liste de points x, y). -> message"""
+    r = _reglages(reglages)
+    traits = [t for t in traits if len(t) >= 2 and sum((Vector(a) - Vector(b)).length for a, b in zip(t, t[1:])) >= 3.0]
+    if not traits:
+        return "Le tracé est vide (ou trop court) : rien n'a été fait."
+    ter = ter or cible_terrain()
+    n = 0
+    if type_ == "riviere":
+        for t in traits:
+            n += len(creer_riviere(ter, t, max(4.0, r["largeur"]), max(PROFONDEUR_MIN, r["profondeur"])))
+        resynchroniser_acteurs()
+        return f"Rivière creusée le long du tracé ({n} morceaux d'eau)."
+    if type_ == "chemin":
+        for t in traits:
+            n += peindre_chemin(ter, t, max(1.0, r["largeur"]))
+        return f"Chemin peint le long du tracé ({n} cases de terre)."
+    if type_ == "falaises":
+        for k, t in enumerate(traits):
+            ob = falaise_ligne(t, max(2.0, r["hauteur"]), r["graine"] + k, collection_cible(ter), Sol([ter]))
+            n += len(ob.data.polygons) * 2 if ob else 0
+        return f"Ligne de falaises posée ({n} triangles environ)."
+    return "Type de tracé inconnu."
+
+
+def generer_zone(type_, contours, reglages=None, ter=None):
+    """génère l'élément `type_` (lac, montagne, foret, sol, aplanir) dans chaque zone dessinée (liste de points x, y). -> message"""
+    r = _reglages(reglages)
+    zones = [c for c in (contour_propre(z) for z in contours) if c]
+    if not zones:
+        return "La zone est vide (ou trop petite) : rien n'a été fait."
+    ter = ter or cible_terrain()
+    msg = []
+    for k, c in enumerate(zones):
+        if type_ == "lac":
+            eau, surface, prof, elargi = creuser_lac_zone(ter, c, r["profondeur"])
+            msg.append(f"Lac creusé : {prof:.1f} m d'eau" + (" (zone trop étroite : lac élargi pour pouvoir nager)" if elargi else ""))
+        elif type_ == "montagne":
+            h, limitee = montagne_zone(ter, c, r["hauteur"], r["graine"] + k)
+            msg.append(f"Relief de {h:.1f} m" + (" (hauteur limitée : la pente doit rester praticable, dessine une zone plus large)" if limitee else ""))
+        elif type_ == "foret":
+            nb = int(r["nombre"]) or max(3, min(120, int(aire_zone(c) / 35)))
+            crees, m = eparpiller([ter], r["categorie"], nb, r["graine"] + k, zone=c)
+            msg.append(m)
+        elif type_ == "sol":
+            msg.append(f"{peindre_zone(ter, c, r['sol'])} cases peintes en « {r['sol']} »")
+        elif type_ == "aplanir":
+            msg.append(f"Zone aplanie à {aplanir_zone(ter, c):.1f} m de hauteur")
+        else:
+            return "Type de zone inconnu."
+    if type_ in ("lac", "montagne", "aplanir"):
+        resynchroniser_acteurs()
+    return " ; ".join(msg) + "."
+
+
+# ---------------------------------------------------------------------------------------------- placer au clic
+def preset_clic(cle, taille=1.0):
+    """nom du preset d'acteur pour un élément à placer au clic (la taille choisit entre petit et grand)"""
+    return {"rocher": "Pierre" if taille < 1.0 else "Gros rocher", "buisson": "Buisson" if taille < 1.4 else "Gros buisson",
+            "arbre": "Petit arbre" if taille < 0.7 else ("Arbre moyen" if taille < 1.4 else "Arbre"), "coffre": "Coffre (rubis bleu)",
+            "panneau": "Panneau", "villageois": "Kokiri"}.get(cle)
+
+
+def placer_element(cle, x, y, taille=1.0, cap_deg=0.0, graine=1, ter=None):
+    """pose UN élément (lac, colline, falaise, arbre, coffre, départ de Link...) à l'endroit x, y du terrain. -> message"""
+    ter = ter or cible_terrain()
+    coll = collection_cible(ter)
+    if cle == "lac":
+        eau, surface, prof, rayon = creuser_lac(ter, (x, y), max(5.0, 8.0 * taille), 2.0, graine)
+        resynchroniser_acteurs()
+        return f"Lac posé ({prof:.1f} m d'eau)."
+    if cle == "colline":
+        h, limitee = montagne(ter, (x, y), max(4.0, 10.0 * taille), 4.0 * taille, graine)
+        resynchroniser_acteurs()
+        return f"Colline de {h:.1f} m posée."
+    sol = Sol([ter])
+    z = sol.hauteur(x, y)
+    if cle == "falaise":
+        falaise((x, y), z, max(3.0, 10.0 * taille), 5.0, graine, math.radians(cap_deg), coll)
+        return "Falaise posée."
+    if cle == "depart":
+        ajouter_depart(coll, (x, y, z + 0.03), cap_deg)
+        return "Départ de Link posé."
+    nom = preset_clic(cle, taille)
+    if nom is None or poser_acteur(nom, x, y, z, cap_deg, coll) is None:
+        return f"« {NOMS_CLICS.get(cle, cle)} » n'est pas disponible dans ce lieu."
+    return f"{nom} posé."
+
+
+class Instantane:
+    """photo du terrain et des acteurs : pour le Ctrl+Z du mode « placer au clic »"""
+
+    def __init__(self, ter):
+        self.ter = ter.name
+        self.noms = {o.name for o in bpy.context.scene.objects}
+        self.zs = [v.co.z for v in ter.data.vertices]
+        self.mats = [p.material_index for p in ter.data.polygons]
+        self.acteurs = {o.name: (o.get("soh_preset"), tuple(o.location), float(o.get("soh_cap", 0.0)),
+                                 o.users_collection[0].name if o.users_collection else None) for o in acteurs_existants()}
+
+    def restaurer(self):
+        for o in list(bpy.context.scene.objects):
+            if o.name not in self.noms:
+                bpy.data.objects.remove(o, do_unlink=True)
+        ter = bpy.data.objects.get(self.ter)
+        if ter is not None and len(ter.data.vertices) == len(self.zs):
+            ecrire_z(ter, self.zs)
+            for p, m in zip(ter.data.polygons, self.mats):
+                p.material_index = m
+            finir_terrain(ter)
+        presents = {o.name for o in bpy.context.scene.objects}
+        for nom, (preset_, loc, cap, coll) in self.acteurs.items():
+            if nom not in presents and preset_:
+                poser_acteur(preset_, *loc, cap, bpy.data.collections.get(coll) if coll else None)
+            elif nom in presents:
+                bpy.data.objects[nom].location = loc
+
+
+# ================================================================================ boutons « dessiner » (opérateurs modaux)
+def _declarer_proprietes():
+    """réglages du panneau (gardés dans la fenêtre Blender, pas dans le fichier)"""
+    P, WM = bpy.props, bpy.types.WindowManager
+    WM.soh_pay_trace = P.EnumProperty(name="Tracé", items=TRACES, default="riviere")
+    WM.soh_pay_zone = P.EnumProperty(name="Zone", items=ZONES, default="lac")
+    WM.soh_pay_clic = P.EnumProperty(name="Élément", items=CLICS, default="arbre")
+    WM.soh_pay_largeur_riv = P.FloatProperty(name="Largeur de la rivière (m)", default=8.0, min=4.0, max=30.0)
+    WM.soh_pay_largeur_chemin = P.FloatProperty(name="Largeur du chemin (m)", default=3.2, min=1.0, max=12.0)
+    WM.soh_pay_profondeur = P.FloatProperty(name="Profondeur de l'eau (m, 1,5 mini)", default=2.0, min=1.5, max=6.0)
+    WM.soh_pay_hauteur = P.FloatProperty(name="Hauteur (m)", default=6.0, min=2.0, max=25.0)
+    WM.soh_pay_graine = P.IntProperty(name="Graine au hasard", default=1, min=0, max=9999)
+    WM.soh_pay_nombre = P.IntProperty(name="Nombre d'arbres (0 = selon la taille)", default=0, min=0, max=150)
+    WM.soh_pay_categorie = P.EnumProperty(name="Quoi", items=[(k, v[0], "") for k, v in PM.CATEGORIES.items()], default="arbres")
+    WM.soh_pay_sol = P.EnumProperty(name="Type de sol", items=[(k, n, a) for k, n, a in PM.PEINTURE], default="sable")
+    WM.soh_pay_taille = P.FloatProperty(name="Taille", default=1.0, min=0.3, max=4.0)
+    WM.soh_pay_curseur = P.BoolProperty(name="Outils au curseur 3D", default=False)
+
+
+try:
+    _declarer_proprietes()
+except Exception as _e:   # pragma: no cover
+    print("[SohModder] réglages du paysage :", _e)
+
+
+def reglages_panneau(type_=""):
+    """réglages choisis dans le panneau -> dict pour generer_trace / generer_zone"""
+    wm = bpy.context.window_manager
+    return {"largeur": wm.soh_pay_largeur_chemin if type_ == "chemin" else wm.soh_pay_largeur_riv, "profondeur": wm.soh_pay_profondeur,
+            "hauteur": wm.soh_pay_hauteur, "graine": wm.soh_pay_graine, "nombre": wm.soh_pay_nombre,
+            "categorie": wm.soh_pay_categorie, "sol": wm.soh_pay_sol}
+
+
+def _undo(message):
+    """un pas d'annulation (Ctrl+Z) avec un nom clair"""
+    try:
+        bpy.ops.ed.undo_push(message=message)
+    except Exception:
+        pass
+
+
+VERBES = {"riviere": ("de la rivière", "creuser"), "chemin": ("du chemin", "peindre"), "falaises": ("de la ligne de falaises", "poser le mur"),
+          "lac": ("du lac", "creuser"), "montagne": ("de la montagne", "soulever"), "foret": ("de la forêt", "planter"),
+          "sol": ("de la zone à peindre", "peindre"), "aplanir": ("de la zone à aplanir", "aplanir")}
+
+
+def _dessiner_texte(etat):
+    """message affiché en gros en haut de la vue 3D pendant le dessin"""
+    try:
+        import blf
+        if bpy.context.area is None or bpy.context.area.as_pointer() != etat["ptr"]:
+            return
+        reg = bpy.context.region
+        # en BAS de la vue, centré : en haut il passerait sous la barre d'outils (texte illisible)
+        blf.size(0, 20)
+        larg, _ = blf.dimensions(0, etat["texte"])
+        blf.enable(0, blf.SHADOW)
+        blf.shadow(0, 5, 0.0, 0.0, 0.0, 0.9)
+        blf.shadow_offset(0, 2, -2)
+        blf.color(0, 1.0, 0.9, 0.3, 1.0)
+        blf.position(0, max(16, (reg.width - larg) / 2), 36, 0)
+        blf.draw(0, etat["texte"])
+        blf.disable(0, blf.SHADOW)
+    except Exception:
+        pass
+
+
+class _ModalPaysage(bpy.types.Operator):
+    """base des outils « dessiner » : la vue 3D reste utilisable (on peut tourner, zoomer), seuls Entrée, Échap et Ctrl+Z sont pris"""
+    bl_options = {"REGISTER"}
+    mode = ""
+
+    # ---- ouverture
+    def invoke(self, context, event):
+        area = context.area
+        if area is None or area.type != "VIEW_3D":
+            self.report({"WARNING"}, "Lance cet outil depuis la vue 3D de Blender (panneau SohModder).")
+            return {"CANCELLED"}
+        self.area = area
+        self.region = next((r for r in area.regions if r.type == "WINDOW"), context.region)
+        self.rv3d = area.spaces.active.region_3d
+        self.courbe = self.vue = self.tool_settings = None
+        self.etat = {"texte": "", "ptr": area.as_pointer()}
+        self.mode_clics = False
+        self.points_clic = []
+        self.handler = None
+        if context.mode != "OBJECT":
+            try:
+                bpy.ops.object.mode_set(mode="OBJECT")
+            except Exception:
+                pass
+        self.sel = [o.name for o in context.selected_objects]
+        self.actif = context.view_layer.objects.active.name if context.view_layer.objects.active else None
+        ter = cible_terrain()
+        self.nom_ter = ter.name
+        try:
+            if self.mode != "clic":
+                self._preparer_dessin(context, ter)
+            self._message(context, self._texte_debut())
+            self.handler = bpy.types.SpaceView3D.draw_handler_add(_dessiner_texte, (self.etat,), "WINDOW", "POST_PIXEL")
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            self._nettoyer(context)
+            self.report({"ERROR"}, f"Impossible de lancer le dessin : {e}")
+            return {"CANCELLED"}
+        context.window_manager.modal_handler_add(self)
+        area.tag_redraw()
+        return {"RUNNING_MODAL"}
+
+    def _avec_vue(self, context):
+        return context.temp_override(window=context.window, area=self.area, region=self.region)
+
+    def _message(self, context, texte):
+        self.etat["texte"] = texte
+        try:
+            self.area.header_text_set(texte)
+            context.workspace.status_text_set(texte)
+        except Exception:
+            pass
+        self.area.tag_redraw()
+
+    def _texte_debut(self):
+        return ""
+
+    # ---- préparation du dessin : vue de dessus, courbe vide, outil « dessiner »
+    def _preparer_dessin(self, context, ter):
+        rv = self.rv3d
+        self.vue = (rv.view_perspective, rv.view_location.copy(), rv.view_rotation.copy(), rv.view_distance)
+        for o in context.selected_objects:
+            o.select_set(False)
+        ter.select_set(True)
+        context.view_layer.objects.active = ter
+        with self._avec_vue(context):
+            bpy.ops.view3d.view_axis(type="TOP")
+            bpy.ops.view3d.view_selected(use_all_regions=False)
+        rv.view_perspective = "ORTHO"
+        ter.select_set(False)
+        cu = bpy.data.curves.new("Tracé SohModder", "CURVE")
+        cu.dimensions = "3D"
+        cu.bevel_depth = 0.12
+        ob = bpy.data.objects.new("Tracé SohModder", cu)
+        ob.show_in_front = True
+        collection_cible(ter).objects.link(ob)
+        self.courbe = ob.name
+        context.view_layer.objects.active = ob
+        ob.select_set(True)
+        self.mode_clics = True
+        try:
+            with self._avec_vue(context):
+                bpy.ops.object.mode_set(mode="EDIT")
+                bpy.ops.wm.tool_set_by_id(name="builtin.draw")
+            outil = context.workspace.tools.from_space_view3d_mode("EDIT_CURVE", create=False)
+            if outil is None or outil.idname != "builtin.draw":
+                raise RuntimeError("outil de dessin indisponible")
+            ps = context.tool_settings.curve_paint_settings
+            self.tool_settings = (ps.depth_mode, ps.curve_type, ps.surface_plane)
+            ps.depth_mode = "SURFACE"
+            ps.surface_plane = "VIEW"
+            ps.curve_type = "BEZIER"
+            self.mode_clics = False
+        except Exception as e:
+            print("[SohModder] outil de dessin indisponible, repli sur les clics :", e)
+            try:
+                if context.mode != "OBJECT":
+                    bpy.ops.object.mode_set(mode="OBJECT")
+            except Exception:
+                pass
+            self.mode_clics = True
+
+    # ---- événements
+    def modal(self, context, event):
+        try:
+            return self._modal(context, event)
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            self._nettoyer(context)
+            self.report({"ERROR"}, f"Erreur pendant le dessin : {e}")
+            return {"CANCELLED"}
+
+    def _sur_interface(self, event):
+        for r in self.area.regions:
+            if r.type in ("UI", "TOOLS", "HEADER", "TOOL_HEADER", "NAVIGATION_BAR", "TOOL_PROPS") and r.width > 1 and r.height > 1:
+                if r.x <= event.mouse_x < r.x + r.width and r.y <= event.mouse_y < r.y + r.height:
+                    return True
+        return False
+
+    def _dans_vue(self, event):
+        r = self.region
+        return r.x <= event.mouse_x < r.x + r.width and r.y <= event.mouse_y < r.y + r.height and not self._sur_interface(event)
+
+    def _rayon(self, event):
+        from bpy_extras import view3d_utils
+        r = self.region
+        p = (event.mouse_x - r.x, event.mouse_y - r.y)
+        o = view3d_utils.region_2d_to_origin_3d(r, self.rv3d, p)
+        d = view3d_utils.region_2d_to_vector_3d(r, self.rv3d, p)
+        ter = bpy.data.objects.get(self.nom_ter)
+        return Sol([ter]).rayon(o, d)
+
+    def _modal(self, context, event):
+        pressed = event.value == "PRESS"
+        if event.type in ("RET", "NUMPAD_ENTER") and pressed:
+            return self._valider(context)
+        if event.type == "ESC" and pressed:
+            return self._valider(context) if self.mode == "clic" else self._annuler(context)
+        if event.type == "Z" and pressed and (event.ctrl or event.oskey) and not event.shift:
+            self._annuler_dernier(context)
+            return {"RUNNING_MODAL"}
+        if self.mode == "clic":
+            return self._evenement_clic(context, event)
+        if getattr(self, "mode_clics", False) and event.type == "LEFTMOUSE" and pressed and self._dans_vue(event):
+            r = self._rayon(event)
+            if r is not None:
+                self._ajouter_point(context, r[0])
+            return {"RUNNING_MODAL"}
+        return {"PASS_THROUGH"}
+
+    # ---- repli : les clics posent les points d'un tracé
+    def _ajouter_point(self, context, loc):
+        ob = bpy.data.objects[self.courbe]
+        cu = ob.data
+        self.points_clic.append((loc.x, loc.y, loc.z + 0.2))
+        self._refaire_courbe(cu)
+
+    def _refaire_courbe(self, cu):
+        while cu.splines:
+            cu.splines.remove(cu.splines[0])
+        if self.points_clic:
+            sp = cu.splines.new("POLY")
+            sp.points.add(len(self.points_clic) - 1)
+            for p, (x, y, z) in zip(sp.points, self.points_clic):
+                p.co = (x, y, z, 1.0)
+        self.area.tag_redraw()
+
+    def _annuler_dernier(self, context):
+        ob = bpy.data.objects.get(self.courbe) if self.courbe else None
+        if ob is None:
+            return
+        if getattr(self, "mode_clics", False):
+            if self.points_clic:
+                self.points_clic.pop()
+                self._refaire_courbe(ob.data)
+            return
+        # mode Édition : on retire le dernier trait (il faut passer par le mode Objet pour modifier la courbe)
+        with self._avec_vue(context):
+            bpy.ops.object.mode_set(mode="OBJECT")
+            if ob.data.splines:
+                ob.data.splines.remove(ob.data.splines[-1])
+            bpy.ops.object.mode_set(mode="EDIT")
+
+    # ---- fin
+    def _quitter_edition(self, context):
+        if context.mode != "OBJECT":
+            try:
+                with self._avec_vue(context):
+                    bpy.ops.object.mode_set(mode="OBJECT")
+            except Exception:
+                pass
+
+    def _recolter(self, context):
+        """-> liste de tracés (listes de points x, y) lus sur la courbe dessinée"""
+        ob = bpy.data.objects.get(self.courbe) if self.courbe else None
+        if ob is None:
+            return []
+        self._quitter_edition(context)
+        pas = 1.0 if self.mode == "zone" else 3.0
+        return [t for t in (points_spline(ob, sp, pas) for sp in ob.data.splines) if len(t) >= 2]
+
+    def _nettoyer(self, context):
+        if self.handler is not None:
+            try:
+                bpy.types.SpaceView3D.draw_handler_remove(self.handler, "WINDOW")
+            except Exception:
+                pass
+            self.handler = None
+        try:
+            self.area.header_text_set(None)
+            context.workspace.status_text_set(None)
+        except Exception:
+            pass
+        self._quitter_edition(context)
+        if self.tool_settings:
+            ps = context.tool_settings.curve_paint_settings
+            ps.depth_mode, ps.curve_type, ps.surface_plane = self.tool_settings
+            self.tool_settings = None
+        if self.vue:
+            rv = self.rv3d
+            rv.view_perspective, rv.view_location, rv.view_rotation, rv.view_distance = self.vue
+            self.vue = None
+        if self.courbe:
+            ob = bpy.data.objects.get(self.courbe)
+            if ob is not None:
+                cu = ob.data
+                bpy.data.objects.remove(ob, do_unlink=True)
+                bpy.data.curves.remove(cu)
+            self.courbe = None
+        for o in context.view_layer.objects:
+            if o.select_get():
+                o.select_set(False)
+        for n in self.sel:
+            if n in bpy.data.objects:
+                bpy.data.objects[n].select_set(True)
+        if self.actif in bpy.data.objects:
+            context.view_layer.objects.active = bpy.data.objects[self.actif]
+        self.area.tag_redraw()
+
+    def _annuler(self, context):
+        self._nettoyer(context)
+        self.report({"INFO"}, "Dessin annulé : rien n'a été changé.")
+        return {"CANCELLED"}
+
+    def _valider(self, context):
+        traits = self._recolter(context)
+        self._nettoyer(context)
+        if not traits:
+            self.report({"WARNING"}, "Le tracé est vide : dessine d'abord avec la souris (clic gauche maintenu), puis Entrée. Rien n'a été fait.")
+            return {"CANCELLED"}
+        _undo("Fin du dessin")
+        ter = bpy.data.objects.get(self.nom_ter)
+        msg, nom = self._generer(traits, ter)
+        _undo(nom)
+        self.report({"INFO"}, msg + "  [" + _resume_budget() + "]")
+        return {"FINISHED"}
+
+
+class SOH_OT_dessiner_trace(_ModalPaysage):
+    bl_idname = "soh.dessiner_trace"
+    bl_label = "Dessiner le tracé"
+    bl_description = ("Dessine à la souris, vue de dessus, le tracé d'une rivière, d'un chemin ou d'une ligne de falaises. "
+                      "Entrée = générer, Échap = annuler, Ctrl+Z = effacer le dernier trait")
+    mode = "trace"
+    type: bpy.props.EnumProperty(name="Quoi", items=TRACES, default="riviere")
+
+    def _texte_debut(self):
+        de, verbe = VERBES[self.type]
+        if self.mode_clics:
+            return (f"Clique sur le terrain pour poser les points du tracé {de}  |  Entrée = {verbe}  |  Échap = annuler  |  "
+                    "Ctrl+Z = enlever le dernier point")
+        return (f"Dessine le tracé {de} (clic gauche maintenu)  |  Entrée = {verbe}  |  Échap = annuler  |  "
+                "Ctrl+Z = effacer le dernier trait")
+
+    def _generer(self, traits, ter):
+        msg = generer_trace(self.type, traits, reglages_panneau(self.type), ter)
+        return msg, f"{NOMS_TRACES[self.type]} dessinée"
+
+
+class SOH_OT_dessiner_zone(_ModalPaysage):
+    bl_idname = "soh.dessiner_zone"
+    bl_label = "Dessiner la zone"
+    bl_description = ("Dessine à la souris, vue de dessus, le contour d'un lac, d'une montagne, d'une forêt, d'une zone de sol à peindre "
+                      "ou d'une place à aplanir. Entrée = générer, Échap = annuler, Ctrl+Z = effacer le dernier contour")
+    mode = "zone"
+    type: bpy.props.EnumProperty(name="Quoi", items=ZONES, default="lac")
+
+    def _texte_debut(self):
+        de, verbe = VERBES[self.type]
+        if self.mode_clics:
+            return (f"Clique sur le terrain pour poser les points du contour {de} (il se ferme tout seul)  |  Entrée = {verbe}  |  "
+                    "Échap = annuler  |  Ctrl+Z = enlever le dernier point")
+        return (f"Dessine le contour {de} (clic gauche maintenu, reviens près du départ : il se ferme tout seul)  |  Entrée = {verbe}  |  "
+                "Échap = annuler  |  Ctrl+Z = effacer le dernier contour")
+
+    def _generer(self, traits, ter):
+        msg = generer_zone(self.type, traits, reglages_panneau(self.type), ter)
+        return msg, f"{NOMS_ZONES[self.type]} dessiné"
+
+
+class SOH_OT_placer_clic(_ModalPaysage):
+    bl_idname = "soh.placer_clic"
+    bl_label = "Cliquer pour placer"
+    bl_description = ("Choisis un élément, puis chaque clic gauche sur le terrain le pose à cet endroit. Ctrl+molette ou [ ] = taille, "
+                      "R = tourner, Ctrl+Z = annuler le dernier, Entrée ou Échap = fin")
+    mode = "clic"
+    type: bpy.props.EnumProperty(name="Quoi", items=CLICS, default="arbre")
+
+    def invoke(self, context, event):
+        self.taille = max(0.3, min(4.0, context.window_manager.soh_pay_taille))
+        self.cap = 0.0
+        self.pile = []
+        self.graine = context.window_manager.soh_pay_graine
+        r = super().invoke(context, event)
+        return r
+
+    def _texte_debut(self):
+        return (f"Clic gauche = poser : {NOMS_CLICS[self.type]}  |  Ctrl+molette ou [ ] = taille ({self.taille:.1f})  |  R = tourner ({self.cap:.0f}°)  |  "
+                f"Ctrl+Z = annuler le dernier  |  Entrée ou Échap = fin  ({len(self.pile)} posé(s))")
+
+    def _evenement_clic(self, context, event):
+        pressed = event.value == "PRESS"
+        if event.type == "LEFTMOUSE" and pressed and self._dans_vue(event):
+            r = self._rayon(event)
+            if r is None:
+                self.report({"WARNING"}, "Pas de terrain à cet endroit : clique sur le sol.")
+                return {"RUNNING_MODAL"}
+            ter = bpy.data.objects.get(self.nom_ter)
+            snap = Instantane(ter)
+            self.graine += 1
+            msg = placer_element(self.type, r[0].x, r[0].y, self.taille, self.cap, self.graine, ter)
+            self.pile.append(snap)
+            self._message(context, self._texte_debut())
+            self.report({"INFO"}, msg)
+            return {"RUNNING_MODAL"}
+        changement = 0
+        if event.type in ("WHEELUPMOUSE", "WHEELDOWNMOUSE") and event.ctrl:
+            changement = 1 if event.type == "WHEELUPMOUSE" else -1
+        elif event.type in ("RIGHT_BRACKET", "LEFT_BRACKET") and pressed:
+            changement = 1 if event.type == "RIGHT_BRACKET" else -1
+        if changement and self._dans_vue(event):
+            self.taille = max(0.3, min(4.0, self.taille * (1.15 if changement > 0 else 1 / 1.15)))
+            self._message(context, self._texte_debut())
+            return {"RUNNING_MODAL"}
+        if event.type == "R" and pressed:
+            self.cap = (self.cap + (-30.0 if event.shift else 30.0)) % 360
+            self._message(context, self._texte_debut())
+            return {"RUNNING_MODAL"}
+        return {"PASS_THROUGH"}
+
+    def _annuler_dernier(self, context):
+        if self.pile:
+            self.pile.pop().restaurer()
+            self._message(context, self._texte_debut())
+
+    def _valider(self, context):
+        n = len(self.pile)
+        self._nettoyer(context)
+        if n:
+            _undo(f"{NOMS_CLICS[self.type]} posé(s) au clic")
+        self.report({"INFO"}, f"{n} élément(s) posé(s).  [" + _resume_budget() + "]")
+        return {"FINISHED"}
+
+
 # ================================================================================ boutons Blender
 def _curseur():
     return bpy.context.scene.cursor.location.copy()
@@ -1751,11 +2659,13 @@ class SOH_OT_modele(bpy.types.Operator):
 
 
 CLASSES = (SOH_OT_terrain_collines, SOH_OT_lac, SOH_OT_riviere, SOH_OT_montagne, SOH_OT_falaise, SOH_OT_bordure, SOH_OT_chemin,
-           SOH_OT_peindre_sol, SOH_OT_eparpiller, SOH_OT_lisser, SOH_OT_poser_sol, SOH_OT_acteur_lieu, SOH_OT_modele)
+           SOH_OT_peindre_sol, SOH_OT_eparpiller, SOH_OT_lisser, SOH_OT_poser_sol, SOH_OT_acteur_lieu, SOH_OT_modele,
+           SOH_OT_dessiner_trace, SOH_OT_dessiner_zone, SOH_OT_placer_clic)
 
 
 def dessiner(layout):
     """section « Paysage » du panneau SohModder — Lieu"""
+    wm = bpy.context.window_manager
     b = layout.box()
     b.label(text="Paysage", icon="WORLD")
     # budget de triangles en direct
@@ -1769,22 +2679,71 @@ def dessiner(layout):
         else:
             r.label(text=f"{nom} : {n} triangles", icon="CHECKMARK")
     b.label(text=f"(vise moins de {PM.BUDGET_TRIANGLES} par salle)")
-    c = b.column(align=True)
-    c.label(text="Relief (au curseur 3D) :")
-    c.operator("soh.terrain_collines", icon="MESH_GRID")
-    c.operator("soh.montagne", icon="LIGHT_AREA")
-    c.operator("soh.falaise", icon="MOD_BUILD")
-    c.operator("soh.bordure_monde", icon="SELECT_EXTEND")
-    c.operator("soh.lisser_relief", icon="MOD_SMOOTH")
-    c = b.column(align=True)
-    c.label(text="Eau :")
-    c.operator("soh.creuser_lac", icon="MATFLUID")
-    c.operator("soh.riviere", icon="CURVE_BEZCURVE")
-    c = b.column(align=True)
-    c.label(text="Sol et décor :")
-    c.operator("soh.chemin", icon="IPO_LINEAR")
-    c.operator("soh.peindre_sol", icon="BRUSH_DATA")
-    c.operator("soh.eparpiller", icon="OUTLINER_OB_POINTCLOUD")
-    c.operator("soh.acteur_lieu", icon="ADD")
-    c.operator("soh.poser_au_sol", icon="TRIA_DOWN_BAR")
+
+    # --- Tracés : rivière, chemin, falaises
+    t = b.box()
+    t.label(text="Tracés : dessine une ligne", icon="CURVE_PATH")
+    t.prop(wm, "soh_pay_trace", text="")
+    k = wm.soh_pay_trace
+    if k == "riviere":
+        t.prop(wm, "soh_pay_largeur_riv")
+        t.prop(wm, "soh_pay_profondeur")
+    elif k == "chemin":
+        t.prop(wm, "soh_pay_largeur_chemin")
+    else:
+        t.prop(wm, "soh_pay_hauteur")
+    r = t.row()
+    r.scale_y = 1.6
+    r.operator("soh.dessiner_trace", text="Dessiner le tracé", icon="GREASEPENCIL").type = k
+
+    # --- Zones : lac, montagne, forêt, sol, aplanir
+    z = b.box()
+    z.label(text="Zones : dessine un contour", icon="MESH_CIRCLE")
+    z.prop(wm, "soh_pay_zone", text="")
+    k = wm.soh_pay_zone
+    if k == "lac":
+        z.prop(wm, "soh_pay_profondeur")
+    elif k == "montagne":
+        z.prop(wm, "soh_pay_hauteur")
+    elif k == "foret":
+        z.prop(wm, "soh_pay_categorie")
+        z.prop(wm, "soh_pay_nombre")
+    elif k == "sol":
+        z.prop(wm, "soh_pay_sol")
+    r = z.row()
+    r.scale_y = 1.6
+    r.operator("soh.dessiner_zone", text="Dessiner la zone", icon="GREASEPENCIL").type = k
+
+    # --- Placer au clic
+    c = b.box()
+    c.label(text="Placer au clic : un clic = un élément", icon="PIVOT_CURSOR")
+    c.prop(wm, "soh_pay_clic", text="")
+    c.prop(wm, "soh_pay_taille")
+    r = c.row()
+    r.scale_y = 1.6
+    r.operator("soh.placer_clic", text="Cliquer pour placer", icon="RESTRICT_SELECT_OFF").type = wm.soh_pay_clic
+    b.prop(wm, "soh_pay_graine")
+
+    # --- les autres outils : au curseur 3D / à la sélection
+    f = b.box()
+    f.prop(wm, "soh_pay_curseur", icon="TRIA_DOWN" if wm.soh_pay_curseur else "TRIA_RIGHT", emboss=False)
+    if wm.soh_pay_curseur:
+        c = f.column(align=True)
+        c.label(text="Relief (au curseur 3D) :")
+        c.operator("soh.terrain_collines", icon="MESH_GRID")
+        c.operator("soh.montagne", icon="LIGHT_AREA")
+        c.operator("soh.falaise", icon="MOD_BUILD")
+        c.operator("soh.bordure_monde", icon="SELECT_EXTEND")
+        c.operator("soh.lisser_relief", icon="MOD_SMOOTH")
+        c = f.column(align=True)
+        c.label(text="Eau (au curseur / courbe sélectionnée) :")
+        c.operator("soh.creuser_lac", icon="MATFLUID")
+        c.operator("soh.riviere", icon="CURVE_BEZCURVE")
+        c = f.column(align=True)
+        c.label(text="Sol et décor :")
+        c.operator("soh.chemin", icon="IPO_LINEAR")
+        c.operator("soh.peindre_sol", icon="BRUSH_DATA")
+        c.operator("soh.eparpiller", icon="OUTLINER_OB_POINTCLOUD")
+        c.operator("soh.acteur_lieu", icon="ADD")
+        c.operator("soh.poser_au_sol", icon="TRIA_DOWN_BAR")
     b.operator("soh.appliquer_modele", icon="FILE_REFRESH")
