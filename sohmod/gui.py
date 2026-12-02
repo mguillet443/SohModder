@@ -104,6 +104,8 @@ class App(tk.Tk):
         self._pret = False
         self.notifs = interface.Notifications(self)
         interface.appliquer_theme(self, self.sombre, self.taille)
+        from .interface import installer_selecteur_natif
+        installer_selecteur_natif(self)  # fenêtres de fichiers du bureau (Linux) au lieu de celles de Tk
         self._construire()
         self._raccourcis()
         dernier = REGLAGES.read_text().strip() if REGLAGES.exists() else ""
@@ -344,12 +346,13 @@ class App(tk.Tk):
             if s is not None:
                 res.append((s - (0 if q else 30), ic, nom, "action", f))
         if q and self.projet and len(q) >= 2:
+            from . import noms
             ch = interface.chercher_dans
             qd = q[2:] if q.startswith("0x") else q
             res += ch(q, [(n, n) for n in getattr(self, "_liste_textures", [])], "texture", "🎨", self._pal_texture)
             res += ch(qd, self._index_palette(), "dialogue", "💬", self._pal_dialogue)
             res += ch(q, [(n, n) for n in getattr(self, "_noms_scenes", {})], "scène", "🗺️", self._pal_scene)
-            res += ch(q, [(n, n) for n in getattr(self, "_liste_modeles", [])], "modèle 3D", "🧊", self._pal_modele)
+            res += ch(q, [(noms.nom_ressource_complet(n), n) for n in getattr(self, "_liste_modeles", [])], "modèle 3D", "🧊", self._pal_modele)
             res += ch(q, [(n, n) for n, _c in getattr(self, "_liste_sons_jeu", [])], "son", "🔊", self._pal_son)
         res.sort(key=lambda r: -r[0])
         return [r[1:] for r in res]
@@ -500,7 +503,8 @@ class App(tk.Tk):
         self.charger_textes()
         self._liste_modeles = sorted(n for n in self.projet.archive.noms() if n.startswith("objects/")
                                      and (n.endswith("Skel") or n.endswith("DL")))
-        self._liste_modeles.sort(key=lambda n: (not n.endswith("Skel"), n))
+        from . import noms
+        self._liste_modeles.sort(key=lambda n: (not n.endswith("Skel"), noms.nom_ressource(n).lower()))
         self.filtrer_modeles()
         self.lister_scripts()
         self.filtrer_sons()
@@ -865,7 +869,7 @@ class App(tk.Tk):
         self.onglets.add(f, text="  🧊 Modèles 3D  ")
         gauche = ttk.Frame(f)
         gauche.pack(side="left", fill="y")
-        ttk.Label(gauche, text="Chercher (ex. link_boy, zl4, owl, sa) :").pack(anchor="w")
+        ttk.Label(gauche, text="Chercher (ex. épée, arbre, Link, Saria, gLinkAdult) :").pack(anchor="w")
         self.var_mod3d = tk.StringVar()
         e = ttk.Entry(gauche, textvariable=self.var_mod3d, width=48)
         e.pack(fill="x")
@@ -910,11 +914,12 @@ class App(tk.Tk):
         if not self.projet:
             return
         q = self.var_mod3d.get().lower().split()
-        self._mod3d = [n for n in self._liste_modeles if all(w in n.lower() for w in q)][:3000]
+        from . import noms
+        self._mod3d = [n for n in self._liste_modeles if noms.correspond_souple(n, q)][:3000]
         self.liste_mod3d.delete(0, "end")
         for n in self._mod3d:
             modif = (self._dossier_modele(n) / "modele.modif.json").exists()
-            self.liste_mod3d.insert("end", ("★ " if modif else "   ") + n)
+            self.liste_mod3d.insert("end", ("★ " if modif else "   ") + noms.nom_ressource_complet(n))
 
     def modele_choisi(self):
         sel = self.liste_mod3d.curselection()

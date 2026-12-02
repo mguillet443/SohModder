@@ -75,15 +75,20 @@ class OngletAnimations:
         self.liste_an.delete(0, "end")
 
     def _nom_sq(self, n):
-        return NOMS_LINK.get(n) or n.split("/")[-1]
+        if n in NOMS_LINK:
+            return NOMS_LINK[n]
+        from . import noms
+        if noms.a_un_nom(n):
+            return f"{noms.nom_objet(n.split('/')[1])} — {n.split('/')[-1]}"
+        return n.split("/")[-1]
 
     def filtrer_squelettes(self):
         q = self.var_sq.get().lower().split()
-        self._squelettes = [n for n in self._tous_sq if all(w in (n + " " + self._nom_sq(n)).lower() for w in q)]
+        from . import noms
+        self._squelettes = [n for n in self._tous_sq if noms.correspond_souple(n + " " + self._nom_sq(n), q)]
         self.liste_sq.delete(0, "end")
         for n in self._squelettes:
-            self.liste_sq.insert("end", f"{self._nom_sq(n)}   ({n.split('/')[1]})" if n in NOMS_LINK else
-                                 f"{n.split('/')[-1]}   ({n.split('/')[1]})")
+            self.liste_sq.insert("end", f"{self._nom_sq(n)}   ({n.split('/')[1]})")
 
     def squelette(self):
         s = self.liste_sq.curselection()
@@ -114,10 +119,11 @@ class OngletAnimations:
     def filtrer_animations(self):
         sq = self.squelette()
         q = self.var_an.get().lower().split()
-        self._animations = [a for a in self._toutes_anim if all(w in a.lower() for w in q)][:3000]
+        from . import noms
+        self._animations = [a for a in self._toutes_anim if noms.correspond_souple(a, q)][:3000]
         self.liste_an.delete(0, "end")
         for a in self._animations:
-            self.liste_an.insert("end", ("★ " if sq and self._modifiee(sq, a) else "   ") + a.split("/")[-1])
+            self.liste_an.insert("end", ("★ " if sq and self._modifiee(sq, a) else "   ") + noms.nom_ressource(a))
 
     # ------------------------------------------------------------ actions
     def importer_mixamo(self):

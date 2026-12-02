@@ -10,6 +10,7 @@ from tkinter import filedialog, messagebox, ttk
 from PIL import Image
 
 from . import sons, textes, textures
+from . import noms
 from .archive import Entete
 
 MAX_RESULTATS = 3000
@@ -198,7 +199,7 @@ class Explorateur:
             return
         res = []
         for n in self.noms:
-            if q and not all(w in n.lower() for w in q):
+            if q and not noms.correspond_souple(n, q):
                 continue
             if typ != "(tous)" and self.types.get(n) != typ:
                 continue
@@ -206,7 +207,7 @@ class Explorateur:
                 continue
             res.append(n)
         for n in res[:MAX_RESULTATS]:
-            self._ajouter_fichier("", n, n)
+            self._ajouter_fichier("", n, noms.nom_ressource_complet(n))
         plus = f" (les {MAX_RESULTATS} premiers sont affichés — précise ta recherche)" if len(res) > MAX_RESULTATS else ""
         att = "" if self.types or typ == "(tous)" else " — types pas encore lus, patiente"
         self.lbl_nb.config(text=f"{len(res)} résultat(s){plus}{att}")
@@ -219,11 +220,13 @@ class Explorateur:
     def _remplir(self, dossier, parent=""):
         sous, fichiers = self.enfants.get(dossier, ([], []))
         for d in sous:
-            iid = self.arbre.insert(parent, "end", text=self._etoile(d, True) + "📁 " + d.split("/")[-1], values=("",))
+            joli = noms.nom_dossier(d)
+            iid = self.arbre.insert(parent, "end", text=self._etoile(d, True) + "📁 " + d.split("/")[-1] + (f"  —  {joli}" if joli else ""),
+                                    values=("",))
             self.noeuds[iid] = d + "/"
             self.arbre.insert(iid, "end", text=FAUX)
         for n in fichiers:
-            self._ajouter_fichier(parent, n, n.split("/")[-1])
+            self._ajouter_fichier(parent, n, noms.nom_sans_objet(n) if noms.a_un_nom(n) else n.split("/")[-1])
 
     def _ouvrir_noeud(self, _e):
         iid = self.arbre.focus()

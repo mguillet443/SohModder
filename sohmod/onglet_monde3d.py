@@ -754,10 +754,14 @@ class OngletMonde3D:
                 except Exception as e:
                     self.app.dire(f"Liste impossible : {e}")
                     tous = []
-                items = [self._item_decor(t["dl"], None, f"{joli_nom(t['nom'])}", extra=t["objet"]) for t in tous]
+                from . import noms
+                items = [self._item_decor(t["dl"], None,
+                                          noms.nom_ressource(t["dl"]).rsplit(" (", 1)[0] if noms.a_un_nom(t["dl"]) else joli_nom(t["nom"]),
+                                          extra=t["objet"] + " " + t["nom"]) for t in tous]
         if q:
-            items = [i for i in items if all(w in (i["nom"] + " " + i.get("tech", "") + " " + i.get("extra", "")).lower()
-                                             for w in q)]
+            from . import noms
+            items = [i for i in items if all(noms._sans_accents(w) in noms._sans_accents(
+                (i["nom"] + " " + i.get("tech", "") + " " + i.get("extra", "")).lower()) for w in q)]
         self.galerie.remplir(items)
 
     def _item_decor(self, dl, comp, nom, extra=""):

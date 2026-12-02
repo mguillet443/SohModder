@@ -657,3 +657,153 @@ def combobox_cherchable(cb, valeurs, choisir, extra=None):
     cb.bind("<KP_Enter>", valider)
     cb.bind("<<ComboboxSelected>>", selection)
     cb.bind("<FocusIn>", lambda _e: cb.selection_range(0, "end"), add="+")
+
+
+# ---------------------------------------------------------------- sélecteur de fichiers moderne
+# Linux : la fenêtre de fichiers du bureau (GTK via zenity, ou KDE via kdialog) au lieu de celle, vieillotte, de Tk :
+# favoris, dossiers récents, aperçu des images, recherche. Windows/macOS : Tk utilise déjà la fenêtre native.
+# Chaque sorte de fichier se souvient de son dernier dossier.
+_KINDS = (("images", (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif")),
+          ("sons", (".wav", ".mp3", ".ogg", ".flac")),
+          ("midi", (".mid", ".midi")),
+          ("modeles", (".fbx", ".obj", ".glb", ".gltf", ".dae", ".bvh", ".blend")),
+          ("mods", (".o2r", ".otr", ".zip")))
+_DEFAUT = {"images": "PICTURES", "sons": "MUSIC", "midi": "MUSIC", "modeles": "DOWNLOAD", "mods": "DOWNLOAD"}
+
+
+def _motifs(filetypes):
+    out = []
+    for nom, motifs in filetypes or ():
+        if isinstance(motifs, str):
+            motifs = motifs.split()
+        out.append((nom, [m if m.startswith("*") else f"*{m}" if m.startswith(".") else m for m in motifs]))
+    return out
+
+
+def _sorte(filetypes, defaut=""):
+    ext = " ".join(m for _, ms in _motifs(filetypes) for m in ms).lower() + " " + defaut.lower()
+    for sorte, exts in _KINDS:
+        if any(e in ext for e in exts):
+            return sorte
+    return "autre"
+
+
+def _dossier_xdg(cle):
+    import subprocess
+    try:
+        d = subprocess.run(["xdg-user-dir", cle], capture_output=True, text=True, timeout=2).stdout.strip()
+        if d and Path(d).is_dir():
+            return d
+    except Exception:
+        pass
+    return str(Path.home())
+
+
+def _dossier_initial(sorte, initialdir):
+    if initialdir and Path(initialdir).expanduser().is_dir():
+        return str(Path(initialdir).expanduser())
+    d = lire_reglages().get("dossiers", {}).get(sorte)
+    if d and Path(d).is_dir():
+        return d
+    return _dossier_xdg(_DEFAUT.get(sorte, "DOWNLOAD"))
+
+
+def _retenir(sorte, chemin):
+    if not chemin:
+        return
+    p = Path(chemin)
+    d = lire_reglages()
+    d.setdefault("dossiers", {})[sorte] = str(p if p.is_dir() else p.parent)
+    ecrire_reglages(d)
+
+
+def _lancer(app, cmd):
+    """Lance le sélecteur sans figer l'appli (elle continue à se redessiner)."""
+    import subprocess
+    import time
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    while p.poll() is None:
+        try:
+            app.update()
+        except Exception:
+            pass
+        time.sleep(0.03)
+    return p.stdout.read().strip() if p.returncode == 0 else ""
+
+
+def installer_selecteur_natif(app):
+    import shutil
+    import sys
+    from tkinter import filedialog
+    if not sys.platform.startswith("linux") or getattr(filedialog, "_sohmod", False):
+        return
+    zenity, kdialog = shutil.which("zenity"), shutil.which("kdialog")
+    if not (zenity or kdialog):
+        return
+    import os
+    kde = kdialog and "KDE" in os.environ.get("XDG_CURRENT_DESKTOP", "") or (kdialog and not zenity)
+
+    def filtres_zenity(filetypes):
+        out = []
+        motifs = _motifs(filetypes)
+        if len(motifs) > 1 or (motifs and motifs[0][1] != ["*"]):
+            tous = sorted({m for _, ms in motifs for m in ms if m != "*"})
+            if len(motifs) > 1 and tous:
+                out.append(f"--file-filter=Tous les fichiers utiles | {' '.join(tous)}")
+        for nom, ms in motifs:
+            out.append(f"--file-filter={nom} | {' '.join(ms)}")
+        return out
+
+    def filtre_kde(filetypes):
+        return " ".join(m for _, ms in _motifs(filetypes) for m in ms if m != "*") or "*"
+
+    def ouvrir(multiple=False, **kw):
+        sorte = _sorte(kw.get("filetypes"))
+        dossier = _dossier_initial(sorte, kw.get("initialdir"))
+        titre = kw.get("title") or "Choisir un fichier"
+        if kde:
+            cmd = [kdialog, "--title", titre, "--getopenfilename", dossier, filtre_kde(kw.get("filetypes"))]
+            if multiple:
+                cmd[3:3] = ["--multiple", "--separate-output"]
+        else:
+            cmd = [zenity, "--file-selection", f"--title={titre}", f"--filename={dossier}/"] + \
+                filtres_zenity(kw.get("filetypes"))
+            if multiple:
+                cmd += ["--multiple", "--separator=\n"]
+        r = _lancer(app, cmd)
+        fichiers = [f for f in r.split("\n") if f] if r else []
+        if fichiers:
+            _retenir(sorte, fichiers[0])
+        return tuple(fichiers) if multiple else (fichiers[0] if fichiers else "")
+
+    def enregistrer(**kw):
+        ext = kw.get("defaultextension") or ""
+        sorte = _sorte(kw.get("filetypes"), ext)
+        dossier = _dossier_initial(sorte, kw.get("initialdir"))
+        nom = kw.get("initialfile") or ""
+        titre = kw.get("title") or "Enregistrer sous"
+        if kde:
+            cmd = [kdialog, "--title", titre, "--getsavefilename", str(Path(dossier) / nom), filtre_kde(kw.get("filetypes"))]
+        else:
+            cmd = [zenity, "--file-selection", "--save", "--confirm-overwrite", f"--title={titre}",
+                   f"--filename={Path(dossier) / nom}"] + filtres_zenity(kw.get("filetypes"))
+        r = _lancer(app, cmd)
+        if r and ext and not Path(r).suffix:
+            r += ext
+        _retenir(sorte, r)
+        return r
+
+    def dossier(**kw):
+        d = _dossier_initial("dossier", kw.get("initialdir"))
+        titre = kw.get("title") or "Choisir un dossier"
+        cmd = [kdialog, "--title", titre, "--getexistingdirectory", d] if kde else \
+            [zenity, "--file-selection", "--directory", f"--title={titre}", f"--filename={d}/"]
+        r = _lancer(app, cmd)
+        _retenir("dossier", r)
+        return r
+
+    filedialog.askopenfilename = lambda **kw: ouvrir(False, **kw)
+    filedialog.askopenfilenames = lambda **kw: ouvrir(True, **kw)
+    filedialog.asksaveasfilename = enregistrer
+    filedialog.askdirectory = dossier
+    filedialog._sohmod = True
