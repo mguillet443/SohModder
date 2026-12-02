@@ -3,7 +3,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from . import musiques, sons
+from . import midi, musiques, sons
 
 FICHIERS_AUDIO = [("Sons", "*.wav *.mp3 *.ogg *.flac"), ("Tout", "*")]
 
@@ -84,6 +84,13 @@ class OngletMusiques:
         ttk.Checkbutton(b, text="la musique tourne en boucle", variable=self.var_boucle).pack(side="left", padx=8)
         ttk.Button(b, text="↩️  Remettre la musique", command=self.remettre_tout).pack(side="left")
         ttk.Button(b, text="▶️ Écouter mon fichier", command=self.ecouter_tout).pack(side="left", padx=4)
+        b = ttk.Frame(droite)
+        b.pack(anchor="w", pady=2)
+        ttk.Button(b, text="🎹 Remplacer par un fichier MIDI…", command=self.remplacer_midi).pack(side="left")
+        ttk.Button(b, text="▶️ Écouter mon MIDI (avec les sons du jeu)", command=self.ecouter_midi).pack(side="left", padx=4)
+        ttk.Label(droite, wraplength=620, foreground="#555", text=(
+            "Un MIDI est converti en vraie musique du jeu : elle joue avec les instruments d'Ocarina of Time "
+            "(flûte, harpe, cordes, percussions...), pas avec un enregistrement.")).pack(anchor="w")
         ttk.Label(droite, wraplength=620, foreground="#555", text=(
             "Astuce : un instrument remplacé joue TOUTES les notes que la musique lui donne : prends un son court "
             "et net (une note de flûte, un « ding »...). Pour « Remplacer toute la musique », la musique devient ton "
@@ -97,7 +104,8 @@ class OngletMusiques:
 
     def _modifiees(self):
         d = musiques.charger(self.projet)
-        return {r["musique"] for r in d["instruments"]} | {m["musique"] for m in d["musiques"]}
+        return ({r["musique"] for r in d["instruments"]} | {m["musique"] for m in d["musiques"]}
+                | {m["musique"] for m in d.get("midis", [])})
 
     def filtrer(self):
         if not self.projet:
@@ -242,10 +250,49 @@ class OngletMusiques:
         self.app.dire(msg)
         self._rafraichir()
 
+    def remplacer_midi(self):
+        m = self._musique()
+        if not m:
+            self.app.dire("Choisis d'abord une musique.")
+            return
+        f = filedialog.askopenfilename(title=f"Ton MIDI à la place de « {m[1]} »",
+                                       filetypes=[("MIDI", "*.mid *.midi"), ("Tout", "*")])
+        if not f:
+            return
+        self.app.dire("Conversion du MIDI…")
+        try:
+            comp = midi.remplacer_musique(self.projet, self.projet.archive, m[0], f, {"boucle": self.var_boucle.get()})
+        except Exception as ex:
+            messagebox.showerror("MIDI", f"Impossible de convertir ce fichier : {ex}")
+            return
+        i = comp.infos
+        msg = (f"« {m[1]} » est remplacée par ton MIDI ({i['duree']:.0f} s, {i['notes']} notes, {i['canaux']} canaux). "
+               "Fabrique le mod pour l'entendre.")
+        if comp.avert:
+            msg += " Attention : " + " ".join(comp.avert)
+        self.app.dire(msg)
+        self._rafraichir()
+
+    def ecouter_midi(self):
+        m = self._musique()
+        r = m and midi.midi_de(self.projet, m[0])
+        if not r:
+            self.app.dire("Tu n'as pas encore remplacé cette musique par un MIDI.")
+            return
+        self.app.dire("Préparation de l'aperçu…")
+        try:
+            wav = self.projet.dossier / "musiques" / f"apercu_midi_{m[0]:03d}.wav"
+            midi.jouer_apercu(self.projet.archive, self.projet.dossier / "musiques" / r["fichier"], wav, r["reglages"])
+        except Exception as ex:
+            messagebox.showerror("Écouter", str(ex))
+            return
+        self.app.dire("Aperçu approximatif : en jeu, ce sont les vrais instruments du jeu.")
+
     def remettre_tout(self):
         m = self._musique()
         if m:
             musiques.remettre_musique(self.projet, m[0])
+            midi.remettre(self.projet, m[0])
             self.app.dire("Musique d'origine remise.")
             self._rafraichir()
 
