@@ -34,6 +34,7 @@ from PIL import Image
 
 from . import creation as C
 from . import lieux_regles as R
+from . import paysage_modeles as PM
 from . import scenes as S
 from . import textures as T
 from .archive import CODES, TAILLE_ENTETE, Entete
@@ -146,7 +147,11 @@ def groupe_aiguillage(projet):
     return None
 
 
-def nouveau(projet, nom, ambiance="exterieur"):
+def nouveau(projet, nom, ambiance=None, modele="vide"):
+    """Crée un lieu. `modele` = modèle de départ (paysage_modeles.MODELES) : vide, prairie, lac, foret, village, montagne."""
+    if modele not in PM.MODELES:
+        modele = "vide"
+    ambiance = ambiance or PM.MODELES[modele][1]
     sl = slug(nom)
     base, n = sl, 2
     while (dossier_lieu(projet, sl)).exists():
@@ -160,7 +165,7 @@ def nouveau(projet, nom, ambiance="exterieur"):
         utilises[l.get("casier")] = utilises.get(l.get("casier"), 0) + 1
     casier = min(libres, key=lambda k: (utilises.get(k, 0), list(C.EMPLACEMENTS).index(k)))
     n_lieux = len(charger_tous(projet))
-    lieu = {"slug": sl, "nom": nom, "ambiance": ambiance, "casier": casier, "heure": None, "musique": None,
+    lieu = {"slug": sl, "nom": nom, "ambiance": ambiance, "modele": modele, "casier": casier, "heure": None, "musique": None,
             "routes": {}, "pos": [60 + (n_lieux % 4) * 220, 60 + (n_lieux // 4) * 130]}
     enregistrer(projet, lieu)
     return lieu
@@ -1109,6 +1114,31 @@ def textures_du_jeu(projet):
     return d
 
 
+def textures_paysage(projet):
+    """extrait (une fois) les quelques textures du jeu choisies pour les paysages -> {rôle: chemin du PNG}
+    (herbe, terre, pierre, sable, eau, bois, mur, toit, glace) ; un rôle introuvable est simplement absent."""
+    d = textures_du_jeu(projet)
+    A, infos = projet.archive, projet.infos_textures
+    noms = None
+    out = {}
+    for role, (scene, fin) in PM.TEXTURES.items():
+        f = d / f"paysage_{role}.png"
+        if not f.exists():
+            if noms is None:
+                noms = set(A.noms("scenes/shared/"))
+            n = f"scenes/shared/{scene}_scene/{scene}_sceneTex_{fin}"
+            if n not in noms:
+                continue
+            fmt, w, h, brut = T.lire_ressource(A.lire(n))
+            pal = None
+            tl = infos.get(n, {}).get("tlut_chemin")
+            if fmt.startswith("ci") and tl in A:
+                pal = T.lire_ressource(A.lire(tl))[3]
+            T.decoder(fmt, w, h, brut, pal).convert("RGBA").convert("RGB").save(f)
+        out[role] = str(f)
+    return out
+
+
 def preparer_blender(projet, sl):
     """écrit lieux/<sl>/config.json lu par blender_lieu.py"""
     from . import debug
@@ -1135,7 +1165,8 @@ def preparer_blender(projet, sl):
         if s2 != sl:
             dests.append({"nom": f"Mon lieu : {l2.get('nom', s2)}", "type": "lieu", "lieu": s2, "entree": 0})
     cfg = {"nom": lieu.get("nom", sl), "slug": sl, "dossier": str(d), "presets": presets, "destinations": dests,
-           "dossier_textures": str(tex), "texture_sol": sol,
+           "dossier_textures": str(tex), "texture_sol": sol, "textures_paysage": textures_paysage(projet),
+           "modele": lieu.get("modele", "vide"),
            "types_collision": {k: v["nom"] for k, v in R.TYPES.items()}}
     d.mkdir(parents=True, exist_ok=True)
     (d / "config.json").write_text(json.dumps(cfg, ensure_ascii=False, indent=1))

@@ -351,6 +351,8 @@ PRESETS = [  # (nom affiché, acteur, paramètres)
     ("Skulltula", "EN_SW", 0x0000), ("Mojo Baba", "EN_DEKUBABA", 0x0000), ("Octorok", "EN_OKUTA", 0x0000),
     ("Araknon", "EN_TITE", 0xFFFF), ("Stalenfant", "EN_SKB", 0x0000), ("Lézalfos", "EN_ZF", 0xFFFF),
     ("Stalfos", "EN_TEST", 0x0000),
+    ("Arbre moyen", "EN_WOOD02", 0x0001), ("Petit arbre", "EN_WOOD02", 0x0002), ("Arbre rond", "EN_WOOD02", 0x0005),
+    ("Buisson", "EN_WOOD02", 0x000B), ("Gros buisson", "EN_WOOD02", 0x000C), ("Gros rocher", "EN_ISHI", 0x0001),
 ]
 
 

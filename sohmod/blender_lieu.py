@@ -33,6 +33,7 @@ except Exception as _e:  # ne jamais empêcher l'ouverture
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lieux_regles as R  # noqa: E402
 import blender_import as bi  # noqa: E402
+import blender_paysage as PAY  # noqa: E402
 
 ECHELLE = 0.01  # unités du jeu -> mètres Blender
 COULEURS = {"herbe": (0.2, 0.55, 0.15), "sable": (0.85, 0.75, 0.45), "pierre": (0.5, 0.5, 0.5), "eau": (0.1, 0.35, 0.8),
@@ -185,7 +186,11 @@ def exporter():
     from mathutils import Vector
 
     def cap(ob):
-        f = ob.matrix_world.to_3x3() @ Vector((0, 0, 1))  # la flèche = direction du regard
+        if ob.get("soh_cap") is not None:  # figurine d'acteur : cap en degrés (0 = regarde vers +Y)
+            a = math.radians(float(ob["soh_cap"]))
+            f = Vector((-math.sin(a), math.cos(a), 0))
+        else:
+            f = ob.matrix_world.to_3x3() @ Vector((0, 0, 1))  # la flèche = direction du regard
         yaw = int(round(math.atan2(f.x, -f.y) / math.pi * 32768))
         return (yaw + 32768) % 65536 - 32768
 
@@ -326,6 +331,10 @@ def init_lieu(fichier_config):
     sc = bpy.context.scene
     sc["soh_lieu"] = fichier_config
     salle = nouvelle_salle("Salle 1")
+    if cfg.get("modele", "vide") in PAY.MODELE_FONCTIONS:   # modèle de départ : paysage prêt à jouer
+        print("[SohModder]", PAY.construire_modele(cfg["modele"], salle))
+        bpy.ops.wm.save_as_mainfile(filepath=os.path.join(os.path.dirname(fichier_config), "lieu.blend"))
+        return
     bpy.ops.mesh.primitive_plane_add(size=40, location=(0, 0, 0))
     sol = bpy.context.active_object
     sol.name = "Sol"
@@ -629,6 +638,7 @@ class SOH_PT_lieu(bpy.types.Panel):
         for f, t in (("sol", "Sol"), ("mur", "Mur"), ("bloc", "Bloc"), ("escalier", "Escalier")):
             r.operator("soh.forme_lieu", text=t).forme = f
         b.operator("soh.type_sol", icon="MATERIAL")
+        PAY.dessiner(l)
         b = l.box()
         b.label(text="Entrées et sorties", icon="ARMATURE_DATA")
         b.operator("soh.nouvelle_entree")
@@ -642,7 +652,7 @@ class SOH_PT_lieu(bpy.types.Panel):
 
 
 CLASSES = (SOH_OT_salle, SOH_OT_entree, SOH_OT_passage, SOH_OT_sortie, SOH_OT_type_sol, SOH_OT_forme, SOH_OT_importer,
-           SOH_OT_exporter, SOH_PT_lieu)
+           SOH_OT_exporter, SOH_PT_lieu) + PAY.CLASSES
 
 
 def enregistrer():

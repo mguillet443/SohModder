@@ -75,6 +75,46 @@ Les grosses images sont **réduites toutes seules** (64×64 maximum dans le jeu)
 
 **🎮 Tester ce lieu** : fabrique le mod et lance le jeu directement dans ce lieu. La première fois (et à chaque fois qu'on ajoute un lieu ou une sortie), il faut **recompiler SoH** : onglet **📜 Scripts**, bouton « Compiler » (1 à 3 minutes). Après, changer la forme du décor ne demande plus de recompiler.
 
+## 8bis. Paysages, lacs et modèles de départ
+
+Plus besoin de partir d'un sol plat : au moment de **➕ Nouveau**, choisis un **modèle de départ**. Chacun est jouable tel quel (sol continu, pentes douces, bords fermés par des falaises, Link qui apparaît sur le sol, arbres et décor déjà posés) :
+
+| Modèle | Ce que tu obtiens |
+|---|---|
+| Vide (sol plat) | un grand sol plat, comme avant |
+| Prairie vallonnée | collines douces, chemin de terre, arbres, buissons, rochers, panneau |
+| Lac | un vrai lac où Link nage (2,2 m d'eau), une plage, une petite île, un ponton, des rochers |
+| Forêt | sol accidenté, une quarantaine d'arbres, une clairière avec des souches et un feu |
+| Village | une place avec un puits, des chemins, 5 maisons en blocs, des clôtures, des jarres, des villageois |
+| Montagne / canyon | un canyon aux hautes falaises, un sentier qui monte jusqu'à une plateforme |
+
+Les textures (herbe, terre, roche, sable, eau...) sont **prises dans le jeu** et choisies toutes seules ; le nom de chaque matériau (`herbe`, `sable`, `pierre`, `eau`) règle le bruit des pas et l'eau. Les arbres, buissons, rochers, villageois sont des **petites figurines** : seul leur emplacement part dans le jeu.
+
+Dans Blender, le panneau **SohModder — Lieu** a une section **Paysage**. En haut, le **nombre de triangles** de chaque salle : ✔ vert (moins de 4000), orange (jusqu'à 6000), rouge (trop : coupe en salles). Les outils s'utilisent au **curseur 3D** (clic gauche dans la vue) ou sur la **sélection** ; chacun ouvre une petite boîte de réglages (taille, hauteur, graine au hasard) puis agit en un clic. Ctrl+Z annule.
+
+- **Terrain à collines** : un terrain neuf, bords à hauteur 0 pour se raccorder.
+- **Montagne / colline** : une bosse ronde (la hauteur est limitée pour que Link puisse encore monter) ; **Falaise** : un mur rocheux ; **Bordure du monde** : des falaises tout autour du terrain ; **Lisser** : adoucit le relief.
+- **Creuser un lac** : creuse une cuvette lisse à l'endroit du curseur et pose l'eau au bon niveau. La profondeur est de **1,5 m minimum** (sinon Link ne nage pas) et la rive reste en pente douce pour qu'il puisse sortir. **Rivière** : creuse un lit le long de la **courbe Bézier** sélectionnée (menu Ajouter > Courbe > Bézier ; dessine-la au-dessus du terrain), ou en ligne droite sans courbe.
+- **Chemin** : peint une bande de terre le long d'une courbe, entre 2 objets sélectionnés, ou de l'entrée de Link au curseur. **Peindre le type de sol** : en mode Édition (Tab), sélectionne des faces puis choisis herbe, sable, pierre, glace... : la texture ET le comportement changent.
+- **Éparpiller des acteurs** : sélectionne le terrain, choisis arbres / buissons / rochers / herbe / un peu de tout et le nombre : ils sont posés au hasard sur le sol, loin de l'eau, des chemins et de l'entrée de Link. **Poser au sol** : pose les objets sélectionnés sur le terrain. **Ajouter un acteur** : un coffre, un villageois... au curseur.
+- **Remplacer par un modèle de départ** : efface tout le lieu et le remplace par un des modèles (il demande confirmation ; Ctrl+Z revient en arrière).
+
+Tout part dans le jeu avec **Ctrl+S**, sans rien faire de plus : types de sol, eau (une boîte d'eau rectangulaire par objet d'eau), acteurs, entrée de Link.
+
+### Pas à pas : créer un lac et y nager
+1. **➕ Nouveau**, nom « Mon lac », modèle **Lac**. Clique sur **Ouvrir dans Blender**.
+2. Regarde le lac : l'eau est un objet plat nommé « Eau lac » (matériau `eau`). Link arrive au sud, un chemin mène à la plage et au ponton.
+3. **Ctrl+S**, reviens dans SohModder, **🎮 Tester ce lieu** (recompile la 1re fois). Avance dans l'eau : Link nage ; sors par la plage.
+4. Envie d'un 2e lac ? Place le curseur 3D, sélectionne le terrain, **Creuser un lac**, profondeur 2 m. Les arbres qui étaient dans l'eau disparaissent tout seuls.
+
+### Pas à pas : ajouter une colline et des arbres
+1. Dans ton lieu, clique sur le **terrain** puis place le **curseur 3D** à l'endroit voulu.
+2. **Montagne / colline** : rayon 14 m, hauteur 6 m. Le terrain se soulève ; les arbres déjà posés remontent avec le sol.
+3. Sélectionne le terrain, **Éparpiller des acteurs** : *Arbres*, 20, graine 1. Pas content de la place ? Ctrl+Z puis change la graine.
+4. **Ctrl+S**.
+
+Limites : une boîte d'eau est un rectangle (le lac rond tient en un seul objet, une rivière est coupée en morceaux) ; garde le fond du lac **plus bas que le rivage**. Les cases de terrain font 2 m : un lac ou une rivière trop étroits sont creusés plus larges que demandé. Au-dessus de 5000 triangles par salle, coupe en plusieurs salles.
+
 ## Si ça ne marche pas
 
 Le bandeau orange sous la liste explique les problèmes : lieu jamais exporté, sortie sans destination, salle sans passage, pas de sol solide, plus de 31 sorties… Les messages disent quoi faire.

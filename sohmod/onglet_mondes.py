@@ -159,18 +159,62 @@ class _Mondes:
         return True
 
     def nouveau(self):
+        """Fenêtre « Nouveau lieu » : nom + modèle de départ (prairie, lac, forêt, village, montagne, vide)."""
         if not self._besoin_projet():
             return
-        nom = simpledialog.askstring("Nouveau lieu", "Comment s'appelle ce lieu ? (ex. : Village des Maxnec)", parent=self.cadre)
-        if not nom or not nom.strip():
-            return
-        try:
-            l = lieux.nouveau(self.projet, nom.strip())
-        except ValueError as e:
-            messagebox.showwarning("Mes lieux", str(e))
-            return
-        self.rafraichir(l["slug"])
-        self.app.dire(f"Lieu « {nom} » créé. Clique sur « Ouvrir dans Blender » pour le construire.")
+        from . import paysage_modeles as PM
+        w = tk.Toplevel(self.cadre)
+        w.title("Nouveau lieu")
+        w.transient(self.cadre.winfo_toplevel())
+        w.resizable(False, False)
+        f = ttk.Frame(w, padding=14)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text="Nom du lieu :", font=("TkDefaultFont", 11, "bold")).pack(anchor="w")
+        var_nom = tk.StringVar()
+        e = ttk.Entry(f, textvariable=var_nom, width=44)
+        e.pack(anchor="w", fill="x", pady=(2, 10))
+        e.focus_set()
+        ttk.Label(f, text="Pour commencer :", font=("TkDefaultFont", 11, "bold")).pack(anchor="w")
+        var_mod = tk.StringVar(value="prairie" if "prairie" in PM.MODELES else next(iter(PM.MODELES)))
+        icones = {"vide": "⬜", "prairie": "🌾", "lac": "🏞️", "foret": "🌲", "village": "🏘️", "montagne": "⛰️"}
+        grille = ttk.Frame(f)
+        grille.pack(fill="x", pady=4)
+        for i, (cle, (nom, _amb, desc)) in enumerate(PM.MODELES.items()):
+            carte = ttk.Frame(grille, padding=6, relief="groove", borderwidth=1)
+            carte.grid(row=i // 2, column=i % 2, sticky="nsew", padx=4, pady=4)
+            ttk.Radiobutton(carte, text=f"{icones.get(cle, '🗺️')}  {nom}", value=cle, variable=var_mod).pack(anchor="w")
+            lbl = ttk.Label(carte, text=desc, wraplength=260, foreground="#777")
+            lbl.pack(anchor="w", padx=(22, 0))
+            for wd in (carte, lbl):  # clic n'importe où sur la carte = choisir
+                wd.bind("<Button-1>", lambda _e, c=cle: var_mod.set(c))
+        grille.columnconfigure(0, weight=1)
+        grille.columnconfigure(1, weight=1)
+        var_ouvrir = tk.BooleanVar(value=True)
+        ttk.Checkbutton(f, text="Ouvrir tout de suite dans Blender", variable=var_ouvrir).pack(anchor="w", pady=(8, 0))
+        bas = ttk.Frame(f)
+        bas.pack(fill="x", pady=(10, 0))
+
+        def creer(_e=None):
+            nom = var_nom.get().strip()
+            if not nom:
+                e.focus_set()
+                return
+            try:
+                l = lieux.nouveau(self.projet, nom, modele=var_mod.get())
+            except ValueError as err:
+                messagebox.showwarning("Mes lieux", str(err), parent=w)
+                return
+            w.destroy()
+            self.rafraichir(l["slug"])
+            self.app.dire(f"Lieu « {nom} » créé ({PM.MODELES[var_mod.get()][0]}).")
+            if var_ouvrir.get():
+                self.ouvrir_blender()
+
+        ttk.Button(bas, text="Annuler", command=w.destroy).pack(side="right")
+        ttk.Button(bas, text="✨ Créer le lieu", command=creer).pack(side="right", padx=6)
+        w.bind("<Return>", creer)
+        w.bind("<Escape>", lambda _e: w.destroy())
+        w.grab_set()
 
     def dupliquer(self):
         sl = self._courant()
