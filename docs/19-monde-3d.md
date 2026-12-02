@@ -78,6 +78,10 @@ Pour tout effacer dans un lieu : **🧹 Annuler tout** (remet le lieu d'origine)
 - Les décors ajoutés sont éclairés comme le jeu le fait ; si un morceau paraît trop sombre ou trop clair en jeu, c'est normal : il prend la lumière de la salle.
 - Tu peux **annuler** avec **Ctrl+Z** tant que tu ne changes pas de lieu.
 
+## Tes propres lieux (créés dans « Mes lieux »)
+
+Les lieux que tu as créés dans **🌍 Mes lieux** (voir [20. Un monde entier](20-un-monde-entier.md)) sont en tête de la liste des lieux, avec un 🗺️ devant leur nom. Tu les vois en 3D avec leurs textures, et tout marche comme pour un lieu du jeu : déplacer / ajouter / supprimer des acteurs, poser des décors, **▶️ Tester ici** (le jeu démarre dans ton lieu). Un lieu n'a qu'une seule version. Les acteurs sont rangés dans le fichier `export.json` du lieu (que Blender relit à l'ouverture), les décors dans `monde.json`. Si tu refais Ctrl+S dans Blender, change d'onglet puis reviens : la vue se met à jour.
+
 ## Problèmes
 
 - **La vue reste noire ou l'onglet affiche une erreur** : ta carte graphique ou ton installation n'a pas OpenGL. Ferme SohModder et relance-le avec `SohModder.sh` (ou `.bat`) : il installe les bibliothèques nécessaires (PyOpenGL).

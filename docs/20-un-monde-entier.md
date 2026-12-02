@@ -115,6 +115,15 @@ Tout part dans le jeu avec **Ctrl+S**, sans rien faire de plus : types de sol, e
 
 Limites : une boîte d'eau est un rectangle (le lac rond tient en un seul objet, une rivière est coupée en morceaux) ; garde le fond du lac **plus bas que le rivage**. Les cases de terrain font 2 m : un lac ou une rivière trop étroits sont creusés plus larges que demandé. Au-dessus de 5000 triangles par salle, coupe en plusieurs salles.
 
+## 8ter. Retoucher ton lieu dans Scènes et Monde 3D
+
+Tes lieux apparaissent **en tête** des listes de lieux des onglets **🗺️ Scènes** et **🌍 Monde 3D**, avec un 🗺️ (ex. « 🗺️ Village de Maxnec (mon lieu) »), comme ceux du jeu d'origine. Tu y vois la carte vue du dessus (Scènes) et le lieu en 3D avec ses textures (Monde 3D), et tu peux **ajouter, déplacer, supprimer et régler des acteurs** (coffres, arbres, PNJ…) et, dans Monde 3D, **poser des décors** de la bibliothèque. Un lieu n'a qu'une seule « version » (pas d'enfant/adulte).
+
+- **Qui garde quoi ?** Les acteurs d'un lieu sont rangés à **un seul endroit** : `lieux/<ton lieu>/export.json` (le fichier que Blender écrit avec Ctrl+S). SohModder y écrit quand tu enregistres ; les décors posés dans Monde 3D sont dans `scenes/<lieu>/<salle>/monde.json`.
+- **Et dans Blender ?** À l'ouverture de `lieu.blend`, si tu as retouché les acteurs dans SohModder, Blender **refait ses petits repères d'acteurs** depuis ce fichier (rien n'est écrasé). Si tu fais Ctrl+S dans Blender *pendant* que tu modifiais dans SohModder, ce sont les acteurs de SohModder qui gagnent (une copie de ceux de Blender est gardée dans `acteurs_blender_avant.json`). Les décors, eux, n'apparaissent pas dans Blender : ils sont ajoutés à la fabrication.
+- **Tester** : le bouton **▶️ Tester ici** de Monde 3D fabrique le mod puis lance le jeu directement dans ton lieu, comme **🎮 Tester ce lieu**.
+- Après un Ctrl+S dans Blender, reviens sur l'onglet Scènes ou Monde 3D : ils relisent le lieu tout seuls (pense à enregistrer avant).
+
 ## Si ça ne marche pas
 
 Le bandeau orange sous la liste explique les problèmes : lieu jamais exporté, sortie sans destination, salle sans passage, pas de sol solide, plus de 31 sorties… Les messages disent quoi faire.

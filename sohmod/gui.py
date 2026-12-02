@@ -20,7 +20,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from PIL import Image, ImageTk
 
-from . import debug, interface, scenes, scripts, textes, textures
+from . import debug, interface, lieux, scenes, scripts, textes, textures
 from .projet import LANGUES, Projet
 
 ICI = Path(__file__).resolve().parent.parent
@@ -178,6 +178,8 @@ class App(tk.Tk):
         interface.recolorer(self, cadre)
         if self._pret:
             self._sauver_reglages()
+            if cadre is getattr(self, "_f_scenes", None):
+                self._rafraichir_scenes()
 
     # ---- messages
     def dire(self, msg):
@@ -602,6 +604,8 @@ class App(tk.Tk):
 
     def _decoder(self, nom):
         A = self.projet.archive
+        if nom not in A:  # texture d'un de tes lieux (pas dans oot.o2r)
+            A = self.projet.archive_vue
         fmt, w, h, brut = textures.lire_ressource(A.lire(nom))
         pal = None
         tlut = self.projet.infos_textures.get(nom, {}).get("tlut_chemin")
@@ -1108,6 +1112,7 @@ class App(tk.Tk):
 
     def _onglet_scenes(self):
         f = ttk.Frame(self.onglets, padding=6)
+        self._f_scenes = f
         self.onglets.add(f, text="  🗺️ Scènes  ")
         haut = ttk.Frame(f)
         haut.pack(fill="x")
@@ -1206,14 +1211,35 @@ class App(tk.Tk):
             "Points : jaune = coffres/objets, bleu = personnages, rouge = ennemis, gris = autres.")).pack(anchor="w")
         self._acteurs, self._tris2d, self._sel, self._vue = [], [], None, None
 
+    def _archive_vue(self):
+        """archive du jeu + tes lieux (« Mes lieux ») : les lieux se lisent comme ceux du jeu"""
+        return self.projet.archive_vue
+
     def charger_scenes(self):
-        self._scenes = scenes.scenes(self.projet.archive)
-        noms = sorted(self._scenes, key=lambda s: (s not in scenes.NOMS_SCENES, scenes.nom_scene(s)))
-        self._noms_scenes = {scenes.nom_scene(s): s for s in noms}
+        self._vue_scenes = self._archive_vue()
+        self._scenes = scenes.scenes(self._vue_scenes)
+        self._noms_scenes = scenes.liste_scenes(self.projet, self._scenes)
         self.cb_scene["values"] = list(self._noms_scenes)
         num, _, _ = scenes.table_acteurs(self._sources())
         self._types = sorted(f"{nom} — {scenes.NOMS_FR.get(nom, '')}".rstrip(" —") + f" [0x{i:04X}]" for i, nom in num.items())
         self.cb_type["values"] = self._types
+
+    def _rafraichir_scenes(self):
+        """un lieu a été créé / exporté depuis Blender / modifié dans le Monde 3D : on relit la liste et la salle affichée"""
+        try:
+            if self._archive_vue() is getattr(self, "_vue_scenes", None):
+                return
+        except Exception:
+            return
+        courante = self._noms_scenes.get(self.var_scene.get())
+        self.charger_scenes()
+        if courante in self._scenes:
+            self.var_scene.set(next(n for n, s in self._noms_scenes.items() if s == courante))
+            salle = self.var_salle.get()
+            self.choisir_scene()
+            if salle.isdigit() and int(salle) < len(self._salles):
+                self.cb_salle.current(int(salle))
+                self.choisir_salle()
 
     def _sources(self):
         return self.projet.conf.get("sources_soh") or (str(SOURCES_DEFAUT) if (SOURCES_DEFAUT / "soh").is_dir() else "")
@@ -1233,19 +1259,26 @@ class App(tk.Tk):
 
     def choisir_salle(self):
         salle = self._salles[int(self.var_salle.get())]
-        self._couches = [c for c in scenes.couches(self.projet.archive, salle) if c[1] in self.projet.archive]
+        A = self._archive_vue()
+        if scenes.lieu_de(salle):  # un lieu à toi n'a qu'une version (pas d'enfant/adulte, jour/nuit)
+            self._couches = [("Une seule version (ton lieu)", salle)]
+        else:
+            self._couches = [c for c in scenes.couches(A, salle) if c[1] in A]
         self.cb_couche["values"] = [c[0] for c in self._couches]
         self.cb_couche.current(0)
         self.choisir_couche()
 
     def choisir_couche(self):
         self._ressource = self._couches[self.cb_couche.current()][1]
-        acteurs, _, dls = scenes.contenu(self.projet.archive, self._ressource)
-        modif = scenes.acteurs_du_mod(scenes.dossier_couche(self.projet, self._ressource))
+        A = self._archive_vue()
+        acteurs, _, dls = scenes.contenu(A, self._ressource)
+        # un lieu à toi : les acteurs sont DÉJÀ dans la ressource (construite depuis lieux/<lieu>/export.json)
+        modif = None if scenes.lieu_de(self._ressource) else scenes.acteurs_du_mod(
+            scenes.dossier_couche(self.projet, self._ressource))
         self._acteurs = [dict(a) for a in (modif if modif is not None else acteurs)]
         self.dire("Lecture de la géométrie de la salle…")
         from .modeles import Modeles, lire_sommets
-        M = Modeles(self.projet.archive)
+        M = Modeles(A)
         cache, tris = {}, []
         for dl in dls:
             for _t in M.triangles(dl):
@@ -1253,7 +1286,7 @@ class App(tk.Tk):
                 pts = []
                 for chemin, i, _m in refs:
                     if chemin not in cache:
-                        cache[chemin] = lire_sommets(self.projet.archive.lire(chemin))
+                        cache[chemin] = lire_sommets(A.lire(chemin))
                     v = cache[chemin][i]
                     pts.append((v[0], v[1], v[2]))
                 tris.append(pts)
@@ -1468,6 +1501,16 @@ class App(tk.Tk):
     def enregistrer_scene(self):
         if not getattr(self, "_ressource", None):
             return
+        lieu = scenes.lieu_de(self._ressource)
+        if lieu:  # ton lieu : les acteurs sont rangés dans lieux/<lieu>/export.json (la source unique, Blender la relit)
+            try:
+                lieux.ecrire_acteurs(self.projet, lieu[0], lieu[1], [dict(a, nom=self._nom(a)) for a in self._acteurs])
+            except ValueError as e:
+                messagebox.showinfo("Lieu", str(e))
+                return
+            self.dire(f"Lieu enregistré ({len(self._acteurs)} acteurs). Si ce lieu est ouvert dans Blender, "
+                      "ferme-le et rouvre-le pour retrouver les acteurs. Jouer > Fabriquer pour tester.")
+            return
         d = scenes.dossier_couche(self.projet, self._ressource)
         d.mkdir(parents=True, exist_ok=True)
         (d / "couche.json").write_text(json.dumps({"ressource": self._ressource}))
@@ -1475,6 +1518,10 @@ class App(tk.Tk):
         self.dire(f"Scène enregistrée ({len(self._acteurs)} acteurs). Va dans Jouer > Fabriquer pour tester.")
 
     def scene_annuler(self):
+        if getattr(self, "_ressource", None) and scenes.lieu_de(self._ressource):
+            self.choisir_couche()  # relit le lieu : abandonne ce qui n'est pas enregistré
+            self.dire("Changements non enregistrés abandonnés (les acteurs d'un lieu à toi viennent de Blender / de ton dernier enregistrement).")
+            return
         if getattr(self, "_ressource", None) and messagebox.askyesno("Remettre d'origine",
                                                                      "Effacer tes modifications de cette version de la salle ?"):
             shutil.rmtree(scenes.dossier_couche(self.projet, self._ressource), ignore_errors=True)
@@ -1493,6 +1540,10 @@ class App(tk.Tk):
     def sorties_lieu(self):
         if not getattr(self, "_ressource", None):
             messagebox.showinfo("Choisis un lieu", "Choisis d'abord un lieu en haut.")
+            return
+        if scenes.lieu_de(self._ressource):
+            messagebox.showinfo("Sorties du lieu", "Les sorties de ton lieu se règlent dans l'onglet « Mes lieux » (graphe : "
+                                "clique sur une flèche pour changer où elle mène).")
             return
         scene = scenes.fichier_scene(self._ressource)
         f = scenes.dossier_couche(self.projet, scene).parent / "_scene" / "sorties.json"
@@ -1607,6 +1658,14 @@ class App(tk.Tk):
         if not getattr(self, "_ressource", None):
             return
         self.enregistrer_scene()
+        if scenes.lieu_de(self._ressource):  # ton lieu : on l'ouvre comme dans « Mes lieux »
+            try:
+                lieux.ouvrir_blender(self.projet, scenes.lieu_de(self._ressource)[0])
+            except FileNotFoundError as e:
+                messagebox.showerror("Blender", str(e))
+                return
+            self.dire("Blender s'ouvre avec ton lieu. Ctrl+S exporte, puis reviens ici.")
+            return
         d = scenes.dossier_couche(self.projet, self._ressource)
         blend = d / "modele.blend"
         script = str(Path(__file__).resolve().parent / "blender_soh.py")

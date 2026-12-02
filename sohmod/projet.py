@@ -111,6 +111,12 @@ class Projet:
         return self._archive
 
     @property
+    def archive_vue(self):
+        """archive du jeu + les lieux de « Mes lieux » (lieux fabriqués à la demande, gardés en mémoire)"""
+        from . import lieux
+        return lieux.archive_vue(self)
+
+    @property
     def infos_textures(self):
         src = self.conf.get("sources_soh")
         version = self.conf.get("version", "auto")
@@ -242,6 +248,9 @@ class Projet:
                 r = getattr(M, "redessines", 0)
                 avert.append(f"modèle 3D {f.parent.relative_to(self.dossier / 'modeles')} : {n} sommets déplacés"
                              + (f", {r} morceau(x) redessiné(s)" if r else ""))
+        # tes lieux (« Mes lieux ») d'abord : les scènes et le Monde 3D modifient ensuite leurs salles (décors...)
+        from . import lieux
+        lieux.construire_lieux(self, A, res, avert)
         # scènes (acteurs déplacés/ajoutés/supprimés, géométrie des salles)
         from . import scenes
         scenes.appliquer_au_mod(self, A, res, avert)

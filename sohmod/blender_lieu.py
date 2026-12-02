@@ -11,11 +11,16 @@ Règles :
   - « Entrée n » : flèche (propriété soh_depart = n-1) ; « Sortie » : bloc invisible (soh_sortie) vers un autre lieu ou le jeu ;
     « Passage » : flèche entre deux salles (soh_passage), à poser AU SOL dans l'ouverture (l'ouverture fait 4 m de large max).
   - Ctrl+S exporte tout dans export.json (à côté du .blend) : SohModder le lit.
+  - ACTEURS : la source unique est export.json (par salle). Quand SohModder (onglets Scènes / Monde 3D) les modifie, il écrit
+    « acteurs_source = sohmod » et un horodatage « acteurs_ts » dans export.json. À l'ouverture du lieu, ou au Ctrl+S si
+    SohModder les a modifiés pendant que le .blend était ouvert, les figurines d'acteurs de Blender sont REFAITES depuis
+    export.json (au lieu d'écraser le travail fait dans SohModder). Sinon Blender écrit « acteurs_source = blender ».
 """
 import json
 import math
 import os
 import sys
+import time
 
 import bpy
 import bmesh
@@ -36,6 +41,7 @@ import blender_import as bi  # noqa: E402
 import blender_paysage as PAY  # noqa: E402
 
 ECHELLE = 0.01  # unités du jeu -> mètres Blender
+_ts_vu = None   # dernier « acteurs_ts » d'export.json que ce Blender connaît (le sien, ou celui qu'il a rechargé)
 COULEURS = {"herbe": (0.2, 0.55, 0.15), "sable": (0.85, 0.75, 0.45), "pierre": (0.5, 0.5, 0.5), "eau": (0.1, 0.35, 0.8),
             "lave": (0.9, 0.25, 0.05), "vide": (0.05, 0.05, 0.08), "echelle": (0.55, 0.35, 0.15),
             "echelle_haut": (0.65, 0.45, 0.2), "escalade": (0.2, 0.4, 0.2), "glace": (0.6, 0.85, 0.95),
@@ -213,8 +219,9 @@ def exporter():
                              "ry": cap(ob)})
         elif ob.get("soh_acteur") is not None:
             x, y, z = vers_jeu(ob.matrix_world.translation)
-            salles[s]["acteurs"].append({"id": int(ob["soh_acteur"]), "x": x, "y": y, "z": z, "rx": 0, "ry": cap(ob), "rz": 0,
-                                         "params": int(ob.get("soh_params", 0))})
+            salles[s]["acteurs"].append({"id": int(ob["soh_acteur"]), "x": x, "y": y, "z": z, "rx": int(ob.get("soh_rx", 0)),
+                                         "ry": cap(ob), "rz": int(ob.get("soh_rz", 0)), "params": int(ob.get("soh_params", 0)),
+                                         "nom": ob.name.split(".")[0]})
         elif ob.type == "MESH" and ob.get("soh_sortie") is not None:
             me = ob.evaluated_get(dep).to_mesh()
             me.calc_loop_triangles()
@@ -279,7 +286,27 @@ def exporter():
     out = {"nom": cfg.get("nom", ""), "slug": cfg.get("slug", ""), "salles": salles, "collision": collision, "eau": eau,
            "departs": sorted(departs, key=lambda d: d["index"]), "sorties": sorties, "passages": passages,
            "types_vus": nb_cle}
+    # --- acteurs : export.json est la source unique ; si SohModder l'a modifié depuis que ce Blender l'a lu, il gagne
+    global _ts_vu
+    ancien = _lire_export(dossier)
+    externe = bool(ancien) and ancien.get("acteurs_source") == "sohmod" and ancien.get("acteurs_ts") != _ts_vu
+    if externe:
+        try:  # on garde une copie de ce que Blender avait, au cas où
+            json.dump([sl["acteurs"] for sl in salles], open(os.path.join(dossier, "acteurs_blender_avant.json"), "w"))
+        except OSError:
+            pass
+        for r, sl in enumerate(salles):
+            if r < len(ancien.get("salles", [])):
+                sl["acteurs"] = ancien["salles"][r].get("acteurs", [])
+        out["acteurs_source"], out["acteurs_ts"] = "sohmod", ancien.get("acteurs_ts")
+    elif ancien and ancien.get("acteurs_source") == "sohmod" and _acteurs_egaux(ancien, salles):
+        out["acteurs_source"], out["acteurs_ts"] = "sohmod", ancien.get("acteurs_ts")   # rien changé côté Blender
+    else:
+        out["acteurs_source"], out["acteurs_ts"] = "blender", time.time_ns()
+    _ts_vu = out["acteurs_ts"]
     json.dump(out, open(os.path.join(dossier, "export.json"), "w"))
+    if externe:
+        resynchroniser_acteurs(out)
     n_tris = sum(len(s["triangles"]) for s in salles)
     if not departs:
         avert.append("pas d'entrée (« Départ de Link ») : ajoute-en une")
@@ -289,9 +316,69 @@ def exporter():
     if len(salles) > 1 and not passages:
         avert.append("plusieurs salles mais aucun passage pour aller de l'une à l'autre")
     resume = ", ".join(f"{n} {k}" for k, n in sorted(nb_cle.items()) if k != "sol")
+    if externe:
+        avert.append("les acteurs ont été modifiés dans SohModder : ils remplacent ceux de Blender (copie : "
+                     "acteurs_blender_avant.json) ; enregistre à nouveau (Ctrl+S) pour garder les figurines à jour")
     return (f"Lieu exporté : {len(salles)} salle(s), {n_tris} triangles, {len(eau)} boîte(s) d'eau, {len(departs)} entrée(s), "
             f"{len(sorties)} sortie(s), {len(passages)} passage(s)." + (f" Types : {resume}." if resume else "") +
             (" ⚠ " + " ; ".join(avert) if avert else "") + " Dans SohModder : « Tester ce lieu ».")
+
+
+# ================================================================================ acteurs : synchronisation avec export.json
+def _lire_export(dossier):
+    try:
+        return json.load(open(os.path.join(dossier, "export.json")))
+    except (OSError, ValueError):
+        return None
+
+
+def _acteurs_egaux(ancien, salles):
+    cles = ("id", "x", "y", "z", "ry", "params")
+    a = [[tuple(round(x.get(k, 0)) for k in cles) for x in sl.get("acteurs", [])] for sl in ancien.get("salles", [])]
+    b = [[tuple(round(x.get(k, 0)) for k in cles) for x in sl["acteurs"]] for sl in salles]
+    return a == b
+
+
+def resynchroniser_acteurs(exp):
+    """Refait toutes les figurines d'acteurs de Blender d'après export.json (une collection = une salle)."""
+    for ob in [o for o in bpy.context.scene.objects if o.get("soh_acteur") is not None]:
+        bpy.data.objects.remove(ob, do_unlink=True)
+    cols = salles_collections()
+    presets = (config() or {}).get("presets", [])
+    n = 0
+    for r, sl in enumerate(exp.get("salles", [])):
+        coll = cols[min(r, len(cols) - 1)]
+        for a in sl.get("acteurs", []):
+            pre = next((p for p in presets if p["id"] == a["id"] and p["params"] == a["params"]), None) or \
+                next((p for p in presets if p["id"] == a["id"]), None)
+            nom = (pre or {}).get("nom") or str(a.get("nom") or f"Acteur 0x{a['id']:04X}").split(" (")[0]
+            ob = bpy.data.objects.new(nom, PAY._figurine(PAY.genre_acteur(nom), PAY.TAILLES.get(nom, 1.0)))
+            ob.location = (a["x"] * ECHELLE, -a["z"] * ECHELLE, a["y"] * ECHELLE)
+            deg = (a.get("ry", 0) + 32768) / 32768 * 180
+            deg = (deg + 180) % 360 - 180
+            ob.rotation_euler = (0, 0, math.radians(deg))
+            ob["soh_acteur"] = int(a["id"])
+            ob["soh_params"] = int(a["params"])
+            ob["soh_cap"] = float(deg)
+            if a.get("rx"):
+                ob["soh_rx"] = int(a["rx"])
+            if a.get("rz"):
+                ob["soh_rz"] = int(a["rz"])
+            coll.objects.link(ob)
+            n += 1
+    return n
+
+
+def synchroniser_a_l_ouverture():
+    """lieu.blend ouvert : si SohModder a modifié les acteurs depuis le dernier Ctrl+S, on les recharge"""
+    global _ts_vu
+    exp = _lire_export(dossier_lieu())
+    if not exp:
+        return
+    if exp.get("acteurs_source") == "sohmod":
+        n = resynchroniser_acteurs(exp)
+        print(f"[SohModder] {n} acteur(s) rechargés depuis SohModder (export.json) : Ctrl+S pour les garder.")
+    _ts_vu = exp.get("acteurs_ts")
 
 
 # ================================================================================ création / import
@@ -680,6 +767,11 @@ def demarrer():
         f = os.path.join(os.path.dirname(bpy.data.filepath), "config.json")
         if os.path.exists(f):
             bpy.context.scene["soh_lieu"] = f
+    if bpy.context.scene.get("soh_lieu") and "--creer" not in args and "--importer-niveau" not in args:
+        try:
+            synchroniser_a_l_ouverture()
+        except Exception as e:  # ne jamais empêcher l'ouverture
+            print("[SohModder] synchro des acteurs :", e)
     if "--importer-niveau" in args:
         i = args.index("--importer-niveau")
         opt = dict(a.split("=", 1) for a in args[i + 2:] if "=" in a)

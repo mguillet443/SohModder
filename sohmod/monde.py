@@ -460,14 +460,16 @@ def appliquer_au_mod(projet, archive, res, avert):
     fichiers = sorted(racine.rglob(FICHIER))
     if not fichiers:
         return
-    M = Modeles(archive)
+    from .archive_vue import ArchiveVue
+    vue = ArchiveVue(archive, res)   # le jeu + ce qui est déjà fabriqué (les lieux de « Mes lieux » y sont déjà)
+    M = Modeles(vue)
     cache_plat, cache_vtx = {}, {}
     for f in fichiers:
         info = json.loads(f.read_text())
         salle, decors = info["ressource"], info.get("decors", [])
-        if not decors or salle not in archive:
+        if not decors or salle not in vue:
             continue
-        base = res.get(salle) or archive.lire(salle)
+        base = vue.lire(salle)
         cmds = S.lire_commandes(base)
         cm = next((c for c in cmds if c["id"] == 0x0A), None)
         if cm is None:
@@ -478,7 +480,7 @@ def appliquer_au_mod(projet, archive, res, avert):
             avert.append(f"monde 3D {salle.split('/')[-1]} : cette salle est faite d'images de fond "
                          f"(pas de décors possibles), {len(decors)} décor(s) ignoré(s)")
             continue
-        col_nom = _nom_collision(archive, salle)
+        col_nom = _nom_collision(vue, salle)
         col = None
         sol = None
         nb_col = 0
@@ -513,7 +515,7 @@ def appliquer_au_mod(projet, archive, res, avert):
             faits += 1
             if d.get("solide", True) and col_nom:
                 if col is None:
-                    col = lire_collision(res.get(col_nom) or archive.lire(col_nom))
+                    col = lire_collision(vue.lire(col_nom))
                     sol = Sol(triangles_collision(col))
                 h = sol.sol_sous(d["x"], d["y"] + 20, d["z"], 200)
                 type_sol = 0

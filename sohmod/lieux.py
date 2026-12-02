@@ -26,6 +26,7 @@ import json
 import math
 import re
 import shutil
+import time
 import struct
 import unicodedata
 from pathlib import Path
@@ -759,19 +760,114 @@ def construire(projet, lieu, exp, valeurs_sorties, avert):
     return res
 
 
-def appliquer_au_mod(projet, archive, res, avert):
-    """Appelé par Projet.ressources() : fabrique tous les lieux, relie les portes du jeu, écrit le C++ d'aiguillage."""
+# ====================================================================================== lieux construits « à la demande »
+_CACHE = {}
+
+
+def _cle_cache(projet):
+    """change dès qu'un export.json / lieu.json / une image d'un lieu, ou les liens avec le jeu, changent"""
+    cle = [str(projet.dossier)]
+    r = racine(projet)
+    fichiers = sorted(r.glob("*/lieu.json")) + sorted(r.glob("*/export.json")) + [_fichier_liens(projet)]
+    for d in {f.parent for f in r.glob("*/lieu.json")}:
+        fichiers += [f for f in (d / "textures").rglob("*") if f.is_file()] if (d / "textures").is_dir() else []
+    for f in fichiers:
+        try:
+            st = f.stat()
+            cle.append((str(f), st.st_mtime_ns, st.st_size))
+        except OSError:
+            pass
+    return tuple(cle)
+
+
+def lieux_construits(projet):
+    """-> {"res": {chemin: octets}, "avert": [...], "plan": plan(projet)} : tous tes lieux fabriqués, gardés en mémoire
+    tant que leurs fichiers ne changent pas (sert à la fois à la fabrication et aux onglets Scènes / Monde 3D)."""
     lieux = charger_tous(projet)
     if not lieux:
-        return
+        return {"res": {}, "avert": [], "plan": None}
+    cle = _cle_cache(projet)
+    c = _CACHE.get(str(projet.dossier))
+    if c and c["cle"] == cle:
+        return c
     p = plan(projet)
-    avert.extend(f"⚠ {m}" for m in p["avert"])
+    avert = [f"⚠ {m}" for m in p["avert"]]
+    res = {}
     for sl, lieu in lieux.items():
         exp = exporte(projet, sl)
         if not exp:
             avert.append(f"⚠ lieu « {lieu.get('nom', sl)} » : pas encore exporté depuis Blender (ouvre-le puis Ctrl+S)")
             continue
         res.update(construire(projet, lieu, exp, p["sorties"].get(sl, []), avert))
+    c = _CACHE[str(projet.dossier)] = {"cle": cle, "res": res, "avert": avert, "plan": p}
+    return c
+
+
+def archive_vue(projet):
+    """L'archive du jeu + les ressources de tes lieux (les lieux se lisent comme ceux du jeu d'origine).
+    Sans lieu : simplement l'archive du jeu."""
+    c = lieux_construits(projet)
+    if not c["res"]:
+        return projet.archive
+    from .archive_vue import ArchiveVue
+    if c.get("vue") is None:
+        c["vue"] = ArchiveVue(projet.archive, c["res"])
+    return c["vue"]
+
+
+def construire_lieux(projet, archive, res, avert):
+    """Appelé EN PREMIER par Projet.ressources() (avant scènes et Monde 3D, qui modifient ensuite les salles des lieux)."""
+    c = lieux_construits(projet)
+    res.update(c["res"])
+    avert.extend(c["avert"])
+
+
+# ====================================================================================== acteurs d'un lieu (UNE source : export.json)
+def acteurs_salle(projet, sl, r):
+    exp = exporte(projet, sl)
+    if not exp or not 0 <= r < len(exp.get("salles", [])):
+        return []
+    return [dict(a) for a in exp["salles"][r].get("acteurs", [])]
+
+
+def ecrire_acteurs(projet, sl, r, acteurs):
+    """Les acteurs d'un lieu vivent dans lieux/<sl>/export.json (par salle). SohModder les modifie là ; Blender
+    les recharge à l'ouverture / au Ctrl+S (marqueur « acteurs_source » + « acteurs_ts », voir blender_lieu.py).
+    -> True si quelque chose a changé"""
+    f = dossier_lieu(projet, sl) / "export.json"
+    exp = exporte(projet, sl)
+    if exp is None or not 0 <= r < len(exp.get("salles", [])):
+        raise ValueError("ce lieu n'a pas encore été exporté depuis Blender (ouvre-le, puis Ctrl+S)")
+    propres = []
+    for a in acteurs:
+        b = {k: int(round(a.get(k, 0))) for k in ("id", "x", "y", "z", "rx", "ry", "rz", "params")}
+        if a.get("nom"):
+            b["nom"] = a["nom"]
+        propres.append(b)
+    sans_nom = lambda L: [{k: v for k, v in a.items() if k != "nom"} for a in L]  # noqa: E731
+    if sans_nom(exp["salles"][r].get("acteurs", [])) == sans_nom(propres):
+        return False
+    exp["salles"][r]["acteurs"] = propres
+    exp["acteurs_source"] = "sohmod"
+    exp["acteurs_ts"] = time.time_ns()
+    tmp = f.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(exp))
+    tmp.replace(f)
+    return True
+
+
+def noms_lieux(projet):
+    """{nom de scène (sohmod_<slug>): nom du lieu}"""
+    return {PREFIXE + sl: l.get("nom", sl) for sl, l in charger_tous(projet).items()}
+
+
+def appliquer_au_mod(projet, archive, res, avert):
+    """Appelé par Projet.ressources() APRÈS scènes et Monde 3D : relie les portes du jeu, écrit le C++ d'aiguillage.
+    (Les lieux eux-mêmes sont fabriqués avant, par construire_lieux.)"""
+    lieux = charger_tous(projet)
+    if not lieux:
+        return
+    p = lieux_construits(projet)["plan"]
     # portes du jeu d'origine
     for scene, sorties in p["vanilla"].items():
         r = _ressource_scene(projet, scene)

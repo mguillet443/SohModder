@@ -207,11 +207,20 @@ def nom_acteur(sources, ident):
 
 
 # ------------------------------------------------------------------ scènes disponibles
+LIEU_SALLE = re.compile(r"scenes/[^/]+/(sohmod_\w+)/\1_room_(\d+)$")
+
+
+def lieu_de(ressource):
+    """salle d'un lieu créé dans « Mes lieux » : scenes/shared/sohmod_<slug>/sohmod_<slug>_room_<n> -> (slug, n) ; sinon None"""
+    m = LIEU_SALLE.match(ressource)
+    return (m.group(1)[len("sohmod_"):], int(m.group(2))) if m else None
+
+
 def scenes(archive):
     """-> {nom de scène: [ressources des salles]}"""
     out = {}
     for n in archive.noms("scenes/"):
-        m = re.match(r"scenes/[^/]+/(\w+)_scene/\1_room_(\d+)$", n)
+        m = re.match(r"scenes/[^/]+/(\w+)_scene/\1_room_(\d+)$", n) or LIEU_SALLE.match(n)  # lieux du jeu et lieux du mod
         if m:
             out.setdefault(m.group(1), []).append(n)
     for k in out:
@@ -326,8 +335,19 @@ NOMS_SCENES = {
 }
 
 
-def nom_scene(s):
+def nom_scene(s, noms_lieux=None):
+    """nom affiché d'une scène ; `noms_lieux` = {sohmod_<slug>: nom} (lieux.noms_lieux) pour tes lieux"""
+    if s.startswith("sohmod_"):
+        return f"🗺️ {(noms_lieux or {}).get(s, s[len('sohmod_'):])} (mon lieu)"
     return f"{NOMS_SCENES[s]} ({s})" if s in NOMS_SCENES else s
+
+
+def liste_scenes(projet, scenes_dispo):
+    """{nom affiché: scène} : tes lieux en tête, puis les lieux connus du jeu, puis les autres"""
+    from . import lieux
+    nl = lieux.noms_lieux(projet)
+    noms = sorted(scenes_dispo, key=lambda s: (not s.startswith("sohmod_"), s not in NOMS_SCENES, nom_scene(s, nl).lower()))
+    return {nom_scene(s, nl): s for s in noms}
 
 
 # ------------------------------------------------------------------ détails par type d'acteur

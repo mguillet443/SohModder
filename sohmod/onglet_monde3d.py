@@ -15,7 +15,7 @@ from tkinter import messagebox, ttk
 
 from PIL import Image, ImageDraw, ImageTk
 
-from . import debug, monde, scenes, textures
+from . import debug, lieux, monde, scenes, textures
 
 TUILE = 88
 CACHE_VIGNETTES = Path.home() / ".cache/sohmod/vignettes"
@@ -359,14 +359,40 @@ class OngletMonde3D:
         if not self.pret:
             self._preparer()
         elif not self.sale and self.ressource:
-            self._relire()
+            if self.projet.archive_vue is not self._vue_vue:   # un lieu a changé (Blender, Scènes...) : tout relire
+                self._rafraichir_lieux()
+            else:
+                self._relire()
+
+    def _A(self):
+        """archive du jeu + tes lieux (« Mes lieux »)"""
+        return self.projet.archive_vue
+
+    def _nom_scene(self, s):
+        return scenes.nom_scene(s, lieux.noms_lieux(self.projet))
+
+    def _rafraichir_lieux(self):
+        self._vue_vue = self._A()
+        self._scenes = scenes.scenes(self._vue_vue)
+        self._noms_scenes = scenes.liste_scenes(self.projet, self._scenes)
+        self.cb_scene["values"] = list(self._noms_scenes)
+        for d in (self._plats, self._mails, self._tex_pil, self._tailles, self._cache_vtx):
+            for k in [k for k in d if "sohmod_" in str(k)]:
+                del d[k]
+        if getattr(self, "scene", None) in self._scenes:
+            salle = self.var_salle.get()
+            self.var_scene.set(self._nom_scene(self.scene))
+            self._salles = self._scenes[self.scene]
+            self.cb_salle["values"] = [str(i) for i in range(len(self._salles))]
+            self.cb_salle.current(int(salle) if salle.isdigit() and int(salle) < len(self._salles) else 0)
+            self._choisir_salle()
 
     def _preparer(self):
         try:
             self.app.dire("Lecture des lieux du jeu…")
-            self._scenes = scenes.scenes(self.projet.archive)
-            noms = sorted(self._scenes, key=lambda s: (s not in scenes.NOMS_SCENES, scenes.nom_scene(s)))
-            self._noms_scenes = {scenes.nom_scene(s): s for s in noms}
+            self._vue_vue = self._A()
+            self._scenes = scenes.scenes(self._vue_vue)
+            self._noms_scenes = scenes.liste_scenes(self.projet, self._scenes)
             self.cb_scene["values"] = list(self._noms_scenes)
             self._infos_tex = self.projet.infos_textures
             self._sources = self.projet.conf.get("sources_soh") or str(Path("~/Documents/Zelda/soh").expanduser())
@@ -380,7 +406,7 @@ class OngletMonde3D:
             return
         self._genre()
         defaut = "spot04" if "spot04" in self._scenes else next(iter(self._scenes))
-        self.var_scene.set(scenes.nom_scene(defaut))
+        self.var_scene.set(self._nom_scene(defaut))
         self.choisir_scene()
 
     def _filtrer_scenes(self, e=None):
@@ -404,7 +430,7 @@ class OngletMonde3D:
         if nom not in self._noms_scenes:
             return
         if not self._confirmer_changement():
-            self.var_scene.set(scenes.nom_scene(self.scene)) if getattr(self, "scene", None) else None
+            self.var_scene.set(self._nom_scene(self.scene)) if getattr(self, "scene", None) else None
             return
         self.sale = False
         self.scene = self._noms_scenes[nom]
@@ -421,7 +447,11 @@ class OngletMonde3D:
 
     def _choisir_salle(self):
         self.salle = self._salles[int(self.var_salle.get())]
-        self._couches = [c for c in scenes.couches(self.projet.archive, self.salle) if c[1] in self.projet.archive]
+        A = self._A()
+        if scenes.lieu_de(self.salle):   # un lieu à toi n'a qu'une version
+            self._couches = [("Une seule version (ton lieu)", self.salle)]
+        else:
+            self._couches = [c for c in scenes.couches(A, self.salle) if c[1] in A]
         self.cb_couche["values"] = [c[0] for c in self._couches]
         self.cb_couche.current(0)
         self._charger_couche(True)
@@ -438,7 +468,7 @@ class OngletMonde3D:
         self._relire()
         self.app.dire("Construction de la vue 3D…")
         self.app.update_idletasks()
-        A = self.projet.archive
+        A = self._A()
         _, _, dls = scenes.contenu(A, self.ressource)
         M = self._modeles()
         plat = monde.Plat.depuis(M, dls, self._cache_vtx, tolerant=True)
@@ -460,13 +490,13 @@ class OngletMonde3D:
         self.choisir(None)
 
     def _modeles(self):
-        if not hasattr(self, "_M") or self._M.A is not self.projet.archive:
+        if not hasattr(self, "_M") or self._M.A is not self._A():
             from .modeles import Modeles
-            self._M = Modeles(self.projet.archive, self._infos_tex)
+            self._M = Modeles(self._A(), self._infos_tex)
         return self._M
 
     def _charger_sol(self):
-        A = self.projet.archive
+        A = self._A()
         nom = monde._nom_collision(A, self.base)
         if nom and nom in A:
             try:
@@ -477,9 +507,11 @@ class OngletMonde3D:
 
     def _relire(self):
         """relit acteurs.json et monde.json de ce lieu (ou les acteurs/décors d'origine)"""
-        A = self.projet.archive
+        A = self._A()
         acteurs, _, _ = scenes.contenu(A, self.ressource)
-        modif = scenes.acteurs_du_mod(scenes.dossier_couche(self.projet, self.ressource))
+        # ton lieu : les acteurs sont déjà dans la salle construite depuis lieux/<lieu>/export.json (source unique)
+        modif = None if scenes.lieu_de(self.ressource) else scenes.acteurs_du_mod(
+            scenes.dossier_couche(self.projet, self.ressource))
         self.orig_acteurs = [dict(a) for a in acteurs]
         self.acteurs[:] = [dict(a) for a in (modif if modif is not None else acteurs)]
         self.decors[:] = monde.lire_monde(self.projet, self.base)
@@ -497,7 +529,7 @@ class OngletMonde3D:
             try:
                 if "@" in nom:  # texture à palette : la palette est celle chargée par la display list
                     tex, tlut = nom.split("@")
-                    A = self.projet.archive
+                    A = self._A()
                     fmt, w, h, brut = textures.lire_ressource(A.lire(tex))
                     pal = textures.lire_ressource(A.lire(tlut))[3]
                     self._tex_pil[nom] = textures.decoder(fmt, w, h, brut, pal).convert("RGBA")
@@ -511,7 +543,7 @@ class OngletMonde3D:
         if not nom:
             return 32, 32
         if nom not in self._tailles:
-            self._tailles[nom] = monde.vraie_taille_texture(self.projet.archive, nom)
+            self._tailles[nom] = monde.vraie_taille_texture(self._A(), nom)
         return self._tailles[nom]
 
     # ---------------------------------------------------------------- décors : maillages
@@ -890,6 +922,18 @@ class OngletMonde3D:
     def enregistrer(self):
         if not self.ressource:
             return
+        lieu = scenes.lieu_de(self.ressource)
+        if lieu:   # ton lieu : acteurs dans lieux/<lieu>/export.json (source unique, Blender les relit), décors dans monde.json
+            try:
+                lieux.ecrire_acteurs(self.projet, lieu[0], lieu[1], [dict(a, nom=self.nom_acteur(a)) for a in self.acteurs])
+            except ValueError as e:
+                messagebox.showinfo("Lieu", str(e))
+                return
+            monde.ecrire_monde(self.projet, self.base, self.decors)
+            self.sale = False
+            self.app.dire(f"Enregistré : {len(self.acteurs)} acteurs, {len(self.decors)} décors. Si ce lieu est ouvert dans "
+                          "Blender, ferme-le et rouvre-le pour retrouver les acteurs.")
+            return
         d = scenes.dossier_couche(self.projet, self.ressource)
         egal = len(self.orig_acteurs) == len(self.acteurs) and all(
             all(round(a[k]) == round(b[k]) for k in ("id", "x", "y", "z", "rx", "ry", "rz", "params"))
@@ -915,7 +959,7 @@ class OngletMonde3D:
             return
         d = scenes.dossier_couche(self.projet, self.ressource)
         for n in ("acteurs.json", "acteurs.blender.json"):
-            if (d / n).exists():
+            if (d / n).exists() and not scenes.lieu_de(self.ressource):   # les acteurs d'un lieu à toi restent (export.json)
                 (d / n).unlink()
         monde.ecrire_monde(self.projet, self.base, [])
         self._relire()
@@ -927,8 +971,10 @@ class OngletMonde3D:
             return
         self.enregistrer()
         sources = self._sources
-        num = entree_de_scene(sources, self.scene)
         app = self.app
+        if self.scene.startswith("sohmod_"):
+            return self._tester_lieu()
+        num = entree_de_scene(sources, self.scene)
         if num is None:
             messagebox.showinfo("Tester ici", "Je ne sais pas comment entrer dans ce lieu depuis le jeu. "
                                 "Fabrique le mod (onglet Jouer) et rends-toi-y avec le menu Developer Tools de SoH.")
@@ -942,6 +988,33 @@ class OngletMonde3D:
         debug.preparer(self.projet.soh, num, age, niveau, heure, True)
         app.lancer(True, True, garder_debug=True)
         app.dire("Le mod est fabriqué et le jeu se lance dans ce lieu (détails dans l'onglet Jouer).")
+
+
+    def _tester_lieu(self):
+        """ton lieu : on vise l'entrée d'AIGUILLAGE du mod (lieux.preparer_test), pas une entrée d'origine du jeu"""
+        sl = self.scene[len("sohmod_"):]
+        app = self.app
+        entrees = lieux.entrees_du_lieu(self.projet, sl)
+        try:
+            self.projet.ressources()   # écrit scripts/lieux_auto.cpp à jour
+            num = lieux.preparer_test(self.projet, sl, entrees[0][0] if entrees else 0)
+        except Exception as ex:
+            app.dire(f"Impossible de préparer le test : {ex}")
+            return
+        if num is None:
+            messagebox.showinfo("Tester ici", "Aucun casier d'aiguillage libre (les 8 sont pris par « Créer une scène »).")
+            return
+        from . import createur
+        if createur.a_recompiler(self.projet):
+            messagebox.showinfo("Il faut recompiler SoH", "Les lieux utilisent un petit morceau de C++ (scripts/lieux_auto.cpp) "
+                                "qui n'est pas encore dans ton SoH. Va dans l'onglet 📜 Scripts, clique sur « Compiler », "
+                                "puis reviens tester.")
+        age = app.var_age.get() if hasattr(app, "var_age") else "enfant"
+        niveau = debug.NIVEAUX.index(app.var_niveau.get()) if hasattr(app, "var_niveau") else 1
+        heure = int(app.var_heure.get()) if hasattr(app, "var_heure") else 12
+        debug.preparer(self.projet.soh, num, age, niveau, heure, True)
+        app.lancer(True, True, garder_debug=True)
+        app.dire("Le mod est fabriqué et le jeu se lance dans ton lieu (détails dans l'onglet Jouer).")
 
 
 def creer(app, notebook):
