@@ -408,6 +408,59 @@ def _octets_commande(data, cmd):
     return data[cmd["debut"]:cmd["fin"]]
 
 
+# ------------------------------------------------------------------ zones de sortie
+def sol_de_sortie(terrain, zone_tris, pas=5):
+    """Une sortie ne se déclenche que quand Link MARCHE sur un sol marqué « sortie » (z_player.c :
+    Player_HandleExitsAndVoids n'est appelé qu'avec le sol). Le bloc « Zone de sortie » de Blender ne doit donc
+    pas devenir des murs : on pose à sa place une dalle invisible qui épouse le terrain sous son emprise,
+    3 unités au-dessus (Link marche dessus). -> triangles (jeu : Y en haut)."""
+    import numpy as np
+    z = np.asarray(zone_tris, dtype=np.float64).reshape(-1, 3)
+    if not len(z):
+        return []
+    x0, y0, z0 = z.min(0)
+    x1, y1, z1 = z.max(0)
+    T = np.asarray(terrain, dtype=np.float64).reshape(-1, 3, 3) if terrain else np.zeros((0, 3, 3))
+
+    def hauteur(x, zz):
+        """sol le plus haut sous (x, z) dans la hauteur de la zone (lancer de rayon vertical)"""
+        if not len(T):
+            return None
+        a, b, c = T[:, 0], T[:, 1], T[:, 2]
+        v0x, v0z = c[:, 0] - a[:, 0], c[:, 2] - a[:, 2]
+        v1x, v1z = b[:, 0] - a[:, 0], b[:, 2] - a[:, 2]
+        v2x, v2z = x - a[:, 0], zz - a[:, 2]
+        d = v0x * v1z - v1x * v0z
+        ok = np.abs(d) > 1e-9
+        d = np.where(ok, d, 1.0)
+        u = (v2x * v1z - v1x * v2z) / d
+        v = (v0x * v2z - v2x * v0z) / d
+        dedans = ok & (u >= -1e-6) & (v >= -1e-6) & (u + v <= 1 + 1e-6)
+        if not dedans.any():
+            return None
+        y = a[:, 1] + u * (c[:, 1] - a[:, 1]) + v * (b[:, 1] - a[:, 1])
+        y = y[dedans & (y <= y1 + 50) & (y >= y0 - 200)]
+        return float(y.max()) if len(y) else None
+
+    xs = np.linspace(x0, x1, pas + 1)
+    zs = np.linspace(z0, z1, pas + 1)
+    H = [[hauteur(x, zz) for x in xs] for zz in zs]
+    connues = [h for ligne in H for h in ligne if h is not None]
+    defaut = max(connues) if connues else y0
+    H = [[(h if h is not None else defaut) + 3.0 for h in ligne] for ligne in H]
+    tris = []
+    for j in range(pas):
+        for i in range(pas):
+            p00 = (xs[i], H[j][i], zs[j])
+            p10 = (xs[i + 1], H[j][i + 1], zs[j])
+            p01 = (xs[i], H[j + 1][i], zs[j + 1])
+            p11 = (xs[i + 1], H[j + 1][i + 1], zs[j + 1])
+            # ordre des sommets : normale vers le HAUT (+Y), comme un sol
+            tris.append((p00, p01, p11))
+            tris.append((p00, p11, p10))
+    return [tuple(tuple(float(c) for c in p) for p in t) for t in tris]
+
+
 # ------------------------------------------------------------------ collision
 # Mémoire de collision du jeu pour nos lieux (scènes de test = taille « normale » de z_bgcheck.c, doublée par SoH) :
 # 0x1CC00 × 2 octets, dont une partie fixe ; le reste = « nœuds » (4 octets) qui rangent chaque triangle dans
@@ -697,8 +750,9 @@ def construire(projet, lieu, exp, valeurs_sorties, avert):
         for t in g["tris"]:
             polys.append((cle, 0, t))
     zones = sorted(exp.get("sorties", []), key=lambda z: z["nom"])[:MAX_SORTIES]
+    terrain = [p[2] for p in polys if p[0] not in ("sans_collision", "invisible_eau")]
     for i, z in enumerate(zones):
-        for t in z["triangles"]:
+        for t in sol_de_sortie(terrain, z["triangles"]):
             polys.append(("sol", i + 1, t))
     boites = [dict(b) for b in exp.get("eau", [])]
     if not any(p[0] not in ("sans_collision",) for p in polys):
