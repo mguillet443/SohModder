@@ -1096,9 +1096,11 @@ class App(tk.Tk):
         haut.pack(fill="x")
         ttk.Label(haut, text="Lieu :").pack(side="left")
         self.var_scene = tk.StringVar()
-        self.cb_scene = ttk.Combobox(haut, textvariable=self.var_scene, width=38, state="readonly")
+        self.cb_scene = ttk.Combobox(haut, textvariable=self.var_scene, width=38)
         self.cb_scene.pack(side="left")
-        self.cb_scene.bind("<<ComboboxSelected>>", lambda _e: self.choisir_scene())
+        from .interface import combobox_cherchable
+        combobox_cherchable(self.cb_scene, lambda: list(getattr(self, "_noms_scenes", {})), self.choisir_scene,
+                            extra=lambda v: self._noms_scenes.get(v, ""))
         ttk.Label(haut, text="  Salle :").pack(side="left")
         self.var_salle = tk.StringVar()
         self.cb_salle = ttk.Combobox(haut, textvariable=self.var_salle, width=8, state="readonly")
@@ -1204,7 +1206,9 @@ class App(tk.Tk):
         self.cb_type["values"] = [t for t in self._types if q in t.lower()] or self._types
 
     def choisir_scene(self):
-        s = self._noms_scenes[self.var_scene.get()]
+        s = self._noms_scenes.get(self.var_scene.get())
+        if not s:
+            return
         self._salles = self._scenes[s]
         self.cb_salle["values"] = [str(i) for i in range(len(self._salles))]
         self.cb_salle.current(0)

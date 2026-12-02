@@ -610,3 +610,50 @@ def decorer(racine):
                 except tk.TclError:
                     pass
         decorer(w)
+
+
+# ---------------------------------------------------------------- liste déroulante avec recherche
+def _sans_accents(t):
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", t.lower()) if unicodedata.category(c) != "Mn")
+
+
+def combobox_cherchable(cb, valeurs, choisir, extra=None):
+    """Rend une ttk.Combobox cherchable : on tape des mots (ordre et accents indifférents), la liste se filtre et
+    s'ouvre ; Entrée ou flèche bas + Entrée choisit. valeurs() -> liste complète ; choisir() appelé au choix ;
+    extra(valeur) -> texte supplémentaire où chercher (ex. le nom interne « spot04 »)."""
+    cb.config(state="normal")
+
+    def filtrer(e):
+        if e.keysym in ("Return", "KP_Enter", "Down", "Up", "Escape", "Tab"):
+            return
+        mots = _sans_accents(cb.get()).split()
+        tout = valeurs()
+        garde = [v for v in tout if all(m in _sans_accents(v + " " + (extra(v) if extra else "")) for m in mots)]
+        cb["values"] = garde or tout
+        if mots and garde:
+            try:
+                cb.tk.call("ttk::combobox::Post", cb)  # ouvre la liste sans voler la saisie
+                cb.after(1, cb.focus_set)
+                cb.icursor("end")
+            except Exception:
+                pass
+
+    def valider(_e=None):
+        v = cb["values"]
+        if cb.get() not in valeurs() and v:
+            cb.set(v[0])
+        if cb.get() in valeurs():
+            choisir()
+        return "break"
+
+    def selection(_e=None):
+        cb["values"] = valeurs()
+        choisir()
+
+    cb._filtrer = filtrer
+    cb.bind("<KeyRelease>", filtrer, add="+")
+    cb.bind("<Return>", valider)
+    cb.bind("<KP_Enter>", valider)
+    cb.bind("<<ComboboxSelected>>", selection)
+    cb.bind("<FocusIn>", lambda _e: cb.selection_range(0, "end"), add="+")
