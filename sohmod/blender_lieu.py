@@ -21,6 +21,15 @@ import bpy
 import bmesh
 from mathutils import Vector
 
+# --- projet partagé / autre PC : chemins du .blend recalculés depuis son emplacement
+try:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import blender_portable
+    blender_portable.reparer_chemins()
+except Exception as _e:  # ne jamais empêcher l'ouverture
+    print("[SohModder] chemins :", _e)
+
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lieux_regles as R  # noqa: E402
 import blender_import as bi  # noqa: E402

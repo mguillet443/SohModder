@@ -156,6 +156,11 @@ class OngletAnimations:
         script = str(Path(__file__).resolve().parent / "blender_anim.py")
         blend = d / "anim.blend"
         if blend.exists():
+            if not (d / "textures").is_dir():  # projet récupéré par git : on ré-extrait les textures du jeu
+                try:
+                    an.exporter_pour_blender(self.projet, sq, a, d)
+                except Exception:
+                    pass
             args = [str(blend), "--python", script] + (["--"] + extra if extra else [])
         else:
             self.app.dire("Extraction de l'animation…")

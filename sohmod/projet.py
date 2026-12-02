@@ -34,6 +34,30 @@ version = "{version}"
 """
 
 
+FICHIER_LOCAL = "sohmod.local.toml"
+
+MODELE_TOML_PARTAGE = """# Projet de mod Ship of Harkinian (partagé entre les moddeurs : rien de propre à un PC ici)
+nom = "{nom}"
+# version des données extraites (auto = détectée toute seule ; sinon pal_1-0, ntsc_1-0, pal_gc...)
+version = "{version}"
+# Le dossier de SoH et celui des sources sont dans sohmod.local.toml (propre à chaque PC, pas partagé).
+"""
+
+GITIGNORE = """# Propre à chaque PC
+sohmod.local.toml
+# Fabriqué ou extrait du jeu (chacun le refait avec sa propre ROM)
+original/
+*.o2r
+*.blend1
+.instantanes/
+__pycache__/
+modeles/**/textures/
+animations/**/textures/
+lieux/_textures_jeu/
+lieux/*/config.json
+"""
+
+
 class Projet:
     def __init__(self, dossier):
         self.dossier = Path(dossier).resolve()
@@ -41,18 +65,40 @@ class Projet:
         if not f.exists():
             raise SystemExit(f"Pas de sohmod.toml dans {self.dossier} (crée un projet avec : sohmod nouveau)")
         self.conf = tomllib.loads(f.read_text())
+        # réglages propres à CE PC (dossier de SoH, sources) : sohmod.local.toml, jamais partagé (git), prioritaire
+        local = self.dossier / FICHIER_LOCAL
+        if local.exists():
+            self.conf.update(tomllib.loads(local.read_text()))
+        self.soh = Path(self.conf.get("soh") or ".").expanduser()
+        self._archive = None
+
+    def regler_local(self, soh=None, sources=None):
+        """Enregistre le dossier de SoH / des sources de CE PC dans sohmod.local.toml (pas partagé)."""
+        local = self.dossier / FICHIER_LOCAL
+        d = tomllib.loads(local.read_text()) if local.exists() else {}
+        if soh is not None:
+            d["soh"] = str(Path(soh).expanduser().resolve())
+        if sources is not None:
+            d["sources_soh"] = str(sources)
+        local.write_text("# Réglages de CE PC (pas partagés avec les autres moddeurs du projet)\n" +
+                         "".join(f'{k} = "{v}"\n' for k, v in d.items()))
+        self.conf.update(d)
         self.soh = Path(self.conf["soh"]).expanduser()
         self._archive = None
 
     @staticmethod
     def creer(dossier, soh, sources="", version="auto"):
+        """Les chemins de CE PC vont dans sohmod.local.toml (pas partagé) : le projet peut être mis sur git
+        et partagé avec d'autres moddeurs, chacun indique son propre dossier de SoH."""
         d = Path(dossier).resolve()
         for sous in ("original", "textures", "textes", "modeles", "scenes", "creations", "sons", "scripts", "brut"):
             (d / sous).mkdir(parents=True, exist_ok=True)
-        (d / "sohmod.toml").write_text(MODELE_TOML.format(nom=d.name, soh=Path(soh).expanduser().resolve(),
-                                                          sources=sources, version=version))
-        (d / ".gitignore").write_text("original/\n*.o2r\n")
-        return Projet(d)
+        (d / "sohmod.toml").write_text(MODELE_TOML_PARTAGE.format(nom=d.name, version=version))
+        (d / ".gitignore").write_text(GITIGNORE)
+        (d / ".gitattributes").write_text("*.blend binary\n*.png binary\n*.wav binary\n*.o2r binary\n")
+        p = Projet(d)
+        p.regler_local(soh, sources)
+        return p
 
     # ---------------------------------------------------------------- données du jeu
     @property

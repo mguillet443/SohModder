@@ -463,6 +463,13 @@ def enregistrer():
         bpy.app.handlers.save_post.append(apres_sauvegarde)
 
 
+# --- projet partagé / autre PC : chemins du .blend recalculés depuis son emplacement
+try:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import blender_portable
+    blender_portable.reparer_chemins()
+except Exception as _e:  # ne jamais empêcher l'ouverture
+    print("[SohModder] chemins :", _e)
 enregistrer()
 f = chemin_json()
 if f and f.endswith(".json") and not bpy.context.scene.get("soh_json"):

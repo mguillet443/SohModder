@@ -16,6 +16,15 @@ import sys
 
 import bpy
 
+# --- projet partagé / autre PC : chemins du .blend recalculés depuis son emplacement
+try:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import blender_portable
+    blender_portable.reparer_chemins()
+except Exception as _e:  # ne jamais empêcher l'ouverture
+    print("[SohModder] chemins :", _e)
+
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import blender_import as bi  # importer une animation Mixamo (même dossier)
 

@@ -487,6 +487,17 @@ class App(tk.Tk):
     def charger(self, d):
         try:
             self.projet = Projet(d)
+            if not (self.projet.soh / "oot.o2r").exists():
+                # projet partagé (git) ouvert sur un autre PC : chacun indique son propre SoH
+                messagebox.showinfo("Où est Ship of Harkinian ?", (
+                    "Sur ce PC, SohModder ne sait pas encore où est Ship of Harkinian pour ce mod.\n\n"
+                    "Choisis le dossier qui contient soh.exe / soh.elf et oot.o2r (lance SoH une fois avec ta ROM "
+                    "s'il n'y a pas encore d'oot.o2r)."))
+                s = filedialog.askdirectory(title="Dossier de Ship of Harkinian (soh.exe / soh.elf + oot.o2r)",
+                                            initialdir=str(SOH_DEFAUT if SOH_DEFAUT.is_dir() else Path.home()))
+                if not s:
+                    return
+                self.projet.regler_local(s, str(SOURCES_DEFAUT) if (SOURCES_DEFAUT / "soh").is_dir() else "")
             _ = self.projet.archive
         except SystemExit as e:
             messagebox.showerror("Problème", str(e))
@@ -934,7 +945,8 @@ class App(tk.Tk):
         script = str(Path(__file__).resolve().parent / "blender_soh.py")
         if blend.exists():
             j = d / "modele.json"
-            if j.exists() and '"dl"' not in j.read_text()[:200000]:
+            if not (d / "textures").is_dir() or (j.exists() and '"dl"' not in j.read_text()[:200000]):
+                # textures du jeu absentes (projet récupéré par git : elles ne sont pas partagées) ou ancienne version
                 # modèle ouvert avec une ancienne version : on complète ses infos pour la géométrie libre
                 from .modeles import Modeles
                 Modeles(self.projet.archive, self.projet.infos_textures).exporter(nom, d)
@@ -1605,7 +1617,8 @@ class App(tk.Tk):
             blend.unlink()
         if blend.exists():
             j = d / "modele.json"
-            if j.exists() and '"dl"' not in j.read_text()[:200000]:
+            if not (d / "textures").is_dir() or (j.exists() and '"dl"' not in j.read_text()[:200000]):
+                # textures du jeu absentes (projet récupéré par git : elles ne sont pas partagées) ou ancienne version
                 # modèle ouvert avec une ancienne version : on complète ses infos pour la géométrie libre
                 from .modeles import Modeles
                 Modeles(self.projet.archive, self.projet.infos_textures).exporter(nom, d)
