@@ -4,6 +4,8 @@ SohModder te permet de modifier les **textures** (images), les **dialogues**, le
 
 ## Par où commencer
 
+0. [Se repérer dans SohModder](00-interface.md) : barre latérale, recherche Ctrl+K, raccourcis, mode sombre
+
 1. [Installer et ouvrir SohModder](01-installer.md) (5 min)
 2. [Tuto : ton premier mod, changer les yeux de Link](02-premiere-texture.md) (10 min)
 3. [Tuto : réécrire un dialogue](03-dialogues.md) (10 min)

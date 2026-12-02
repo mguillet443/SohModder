@@ -20,7 +20,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from PIL import Image, ImageTk
 
-from . import debug, scenes, scripts, textes, textures
+from . import debug, interface, scenes, scripts, textes, textures
 from .projet import LANGUES, Projet
 
 ICI = Path(__file__).resolve().parent.parent
@@ -87,29 +87,70 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("SohModder — modifier Ship of Harkinian")
-        self.geometry("1400x880")
+        self._reglages = interface.lire_reglages()
+        larg, haut = 1400, 880
+        try:
+            larg, haut = (int(v) for v in str(self._reglages.get("fenetre", "")).split("x"))
+        except ValueError:
+            pass
+        larg = max(900, min(larg, self.winfo_screenwidth()))
+        haut = max(600, min(haut, self.winfo_screenheight()))
+        self.geometry(f"{larg}x{haut}")
+        self.sombre = bool(self._reglages.get("sombre", False))
+        self.taille = max(interface.TAILLE_MIN, min(interface.TAILLE_MAX,
+                                                    int(self._reglages.get("police", interface.TAILLE_DEFAUT))))
         self.projet = None
         self._images = []
+        self._pret = False
+        self.notifs = interface.Notifications(self)
+        interface.appliquer_theme(self, self.sombre, self.taille)
         self._construire()
+        self._raccourcis()
         dernier = REGLAGES.read_text().strip() if REGLAGES.exists() else ""
         if dernier and (Path(dernier) / "sohmod.toml").exists():
             self.charger(dernier)
         else:
             self.after(300, self.accueil)
+        self._aller_texte(self._reglages.get("onglet", ""))
+        self._pret = True
+        self.protocol("WM_DELETE_WINDOW", self._fermer)
 
     # ================================================================ structure
     def _construire(self):
-        haut = ttk.Frame(self, padding=6)
+        haut = ttk.Frame(self, padding=(8, 6))
         haut.pack(fill="x")
         ttk.Button(haut, text="Nouveau mod…", command=self.nouveau).pack(side="left")
         ttk.Button(haut, text="Ouvrir un mod…", command=self.ouvrir_projet).pack(side="left", padx=4)
         ttk.Button(haut, text="Dossier du mod", command=lambda: self.projet and ouvrir(self.projet.dossier)).pack(side="left")
-        self.lbl_projet = ttk.Label(haut, text="Aucun mod ouvert", font=("TkDefaultFont", 10, "bold"))
+        self.lbl_projet = ttk.Label(haut, text="Aucun mod ouvert", font=("TkDefaultFont", 11, "bold"))
         self.lbl_projet.pack(side="left", padx=12)
         ttk.Button(haut, text="📖 Tutos et aide", command=ouvrir_tutos).pack(side="right")
+        b = ttk.Button(haut, text="🔍 Rechercher  Ctrl+K", command=self.palette)
+        b.pack(side="right", padx=6)
+        interface.InfoBulle(b, "Cherche un onglet, une texture, un dialogue, une scène, un modèle, un son ou une action.")
+        for texte, cmd, tip in (("A+", lambda: self.changer_police(1), "Police plus grande (Ctrl + molette)"),
+                                ("A-", lambda: self.changer_police(-1), "Police plus petite (Ctrl + molette)"),
+                                ("🌙", self.basculer_theme, "Mode clair / mode sombre"),
+                                ("⌨️", lambda: interface.fenetre_raccourcis(self), "Raccourcis clavier")):
+            bt = ttk.Button(haut, text=texte, width=3, command=cmd, style="Barre.TButton")
+            bt.pack(side="right", padx=1)
+            interface.InfoBulle(bt, tip)
+            if texte == "🌙":
+                self.btn_theme = bt
 
-        self.onglets = ttk.Notebook(self)
-        self.onglets.pack(fill="both", expand=True)
+        # barre d'état (en bas) : icône + message ; clic = derniers messages
+        bas = ttk.Frame(self)
+        bas.pack(fill="x", side="bottom")
+        ttk.Separator(bas).pack(fill="x")
+        self.statut = ttk.Label(bas, text="", anchor="w", padding=(10, 4), cursor="hand2")
+        self.statut.pack(side="left", fill="x", expand=True)
+        self.statut.bind("<Button-1>", lambda _e: self.notifs.montrer_historique(self.statut))
+        interface.InfoBulle(self.statut, "Clique pour voir les derniers messages.")
+        ttk.Label(bas, text="F1 aide · Ctrl+K recherche · F5 jouer", foreground="#888", padding=(10, 4)).pack(side="right")
+
+        corps = ttk.Frame(self)
+        corps.pack(fill="both", expand=True)
+        self.onglets = ttk.Notebook(corps, style="Cache.TNotebook")
         self._onglet_textures()
         self._onglet_textes()
         self._onglet_modeles()
@@ -118,17 +159,250 @@ class App(tk.Tk):
         self._onglet_scripts()
         self._onglet_jouer()
         self._onglets_extra()
+        # la barre latérale se construit APRÈS tous les onglets : elle les range par catégorie
+        self.barre = interface.BarreLaterale(corps, self, self.onglets)
+        self.barre.pack(side="left", fill="y")
+        self.onglets.pack(side="left", fill="both", expand=True, padx=(8, 0))
+        self.onglets.bind("<<NotebookTabChanged>>", self._onglet_change, add="+")
+        interface.decorer(self)
+        interface.recolorer(self)
 
-        self.statut = ttk.Label(self, text="", relief="sunken", anchor="w", padding=3)
-        self.statut.pack(fill="x", side="bottom")
+    def _onglet_change(self, _e=None):
+        try:
+            cadre = self.nametowidget(self.onglets.select())
+        except (tk.TclError, KeyError):
+            return
+        interface.decorer(cadre)
+        interface.recolorer(self, cadre)
+        if self._pret:
+            self._sauver_reglages()
 
+    # ---- messages
     def dire(self, msg):
+        msg = str(msg)
+        if not msg.startswith(("✅", "❌", "⚠", "🔹", "🔄", "⏳")):
+            bas = msg.lower()
+            icone = "⚠️" if any(m in bas for m in ("erreur", "introuvable", "impossible", "échec")) else "🔹"
+            msg = f"{icone} {msg}"
+        self.notifs.noter(msg.split(" ", 1)[0], msg.split(" ", 1)[-1])
         self.statut.config(text=msg)
         self.update_idletasks()
 
+    def notifier(self, msg, type="info"):
+        """Message non bloquant en bas à droite (info, ok, erreur) ; apparaît aussi dans la barre d'état."""
+        ic = {"info": "🔹", "ok": "✅", "erreur": "❌"}.get(type, "🔹")
+        self.notifs.noter(ic, str(msg))
+        self.statut.config(text=f"{ic} {msg}")
+        self.notifs.toast(str(msg), type)
+
+    # ---- réglages, thème, police
+    def _sauver_reglages(self):
+        try:
+            self._reglages.update(fenetre=f"{self.winfo_width()}x{self.winfo_height()}", sombre=self.sombre,
+                                  police=self.taille,
+                                  onglet=" ".join(self.onglets.tab(self.onglets.select(), "text").split()))
+        except tk.TclError:
+            return
+        interface.ecrire_reglages(self._reglages)
+
+    def _fermer(self):
+        self._sauver_reglages()
+        self.destroy()
+
+    def _rhabiller(self):
+        interface.appliquer_theme(self, self.sombre, self.taille)
+        self.barre.habiller()
+        self.btn_theme.config(text="☀️" if self.sombre else "🌙")
+        self._sauver_reglages()
+
+    def basculer_theme(self):
+        self.sombre = not self.sombre
+        self._rhabiller()
+        self.notifier("Mode sombre" if self.sombre else "Mode clair", "info")
+
+    def changer_police(self, delta):
+        t = max(interface.TAILLE_MIN, min(interface.TAILLE_MAX, self.taille + delta))
+        if t != self.taille:
+            self.taille = t
+            self._rhabiller()
+        return "break"
+
+    # ---- raccourcis clavier
+    def _raccourcis(self):
+        def sur_projet(f):
+            return lambda _e=None: (f(), "break")[1]
+        liaisons = {
+            "<F5>": lambda: self.lancer(True, True),
+            "<Control-b>": lambda: self.lancer(True, False),
+            "<Control-o>": self.ouvrir_projet,
+            "<Control-k>": self.palette,
+            "<F1>": ouvrir_tutos,
+            "<Control-Tab>": lambda: self._onglet_voisin(1),
+            "<Control-ISO_Left_Tab>": lambda: self._onglet_voisin(-1),
+            "<Control-equal>": lambda: self.changer_police(1),
+            "<Control-plus>": lambda: self.changer_police(1),
+            "<Control-minus>": lambda: self.changer_police(-1),
+            "<Control-Button-4>": lambda: self.changer_police(1),
+            "<Control-Button-5>": lambda: self.changer_police(-1),
+            "<Control-MouseWheel>": None,
+        }
+        for n in range(1, 10):
+            liaisons[f"<Control-Key-{n}>"] = lambda n=n: self.barre.aller_categorie(n)
+        for seq, f in liaisons.items():
+            if f is None:
+                self.bind_all(seq, lambda e: self.changer_police(1 if e.delta > 0 else -1))
+                continue
+            self.bind_all(seq, sur_projet(f))
+            if seq in ("<Control-b>", "<Control-o>", "<Control-k>"):  # les champs de saisie les utilisent aussi
+                for classe in ("Text", "Entry", "TEntry", "TCombobox", "Listbox"):
+                    self.bind_class(classe, seq, sur_projet(f))
+
+    def _onglet_voisin(self, d):
+        ordre = [t for _, ons in self.barre.categories for t, _ in ons]
+        if ordre:
+            i = ordre.index(self.onglets.select()) if self.onglets.select() in ordre else 0
+            self.onglets.select(ordre[(i + d) % len(ordre)])
+
+    def _aller_texte(self, texte):
+        """Ouvre l'onglet dont le titre contient `texte` (insensible aux espaces) ; renvoie True si trouvé."""
+        texte = " ".join(str(texte).split())
+        if not texte:
+            return False
+        for t in self.onglets.tabs():
+            if " ".join(self.onglets.tab(t, "text").split()) == texte:
+                self.onglets.select(t)
+                return True
+        return False
+
+    def _aller(self, motif):
+        for t in self.onglets.tabs():
+            if motif in self.onglets.tab(t, "text"):
+                self.onglets.select(t)
+                return True
+        return False
+
+    # ---- palette de commandes (Ctrl+K)
+    def palette(self):
+        if getattr(self, "_palette_fen", None) is not None:
+            try:
+                if self._palette_fen.winfo_exists():
+                    self._palette_fen.lift()
+                    self._palette_fen.champ.focus_force()
+                    return
+            except tk.TclError:
+                pass
+        self._palette_fen = interface.Palette(self)
+
+    def _actions_palette(self):
+        return [
+            ("▶️", "Fabriquer et jouer", lambda: self.lancer(True, True)),
+            ("📦", "Fabriquer le mod (sans jouer)", lambda: self.lancer(True, False)),
+            ("🔍", "Vérifier mon mod", lambda: self.lancer(False, False)),
+            ("📂", "Ouvrir le dossier du mod", lambda: self.projet and ouvrir(self.projet.dossier)),
+            ("📁", "Ouvrir le dossier mods de SoH", lambda: self.projet and ouvrir(self.projet.soh / "mods")),
+            ("📖", "Tutos et aide", ouvrir_tutos),
+            ("📂", "Ouvrir un mod…", self.ouvrir_projet),
+            ("✨", "Nouveau mod…", self.nouveau),
+            ("⌨️", "Raccourcis clavier", lambda: interface.fenetre_raccourcis(self)),
+            ("🌙", "Basculer mode clair / sombre", self.basculer_theme),
+            ("🔠", "Police plus grande", lambda: self.changer_police(1)),
+            ("🔡", "Police plus petite", lambda: self.changer_police(-1)),
+        ]
+
+    def _index_palette(self):
+        """Listes de recherche (construites une fois par mod / langue)."""
+        cle = (id(self.projet), self.var_langue.get(), len(getattr(self, "_msgs_mod", {})))
+        if getattr(self, "_pal_cle", None) != cle:
+            dial = []
+            for ident in sorted(set(self._msgs_jeu) | set(self._msgs_mod)):
+                try:
+                    t = re.sub(r"\{[^}]*\}", "", self._texte(ident).replace("{NAME}", "Link")).replace("\n", " ")
+                except Exception:
+                    continue
+                dial.append((f"{ident:04X}  {t[:70]}", ident))
+            self._pal_dial = dial
+            self._pal_cle = cle
+        return self._pal_dial
+
+    def palette_resultats(self, q):
+        """Liste de (icône, texte, genre, action) triée par pertinence."""
+        def note(texte):
+            if not q:
+                return 50
+            s = interface._score(q, texte)
+            if s is None and " " not in q:
+                s = interface._sous_suite(q, texte)
+            return None if s is None else s + 20
+        res = []
+        for _titre, onglets in self.barre.categories:
+            for tab, texte in onglets:
+                s = note(texte)
+                if s is not None:
+                    res.append((s, "➜", texte, "onglet", lambda t=tab: self.onglets.select(t)))
+        for ic, nom, f in self._actions_palette():
+            s = note(nom)
+            if s is not None:
+                res.append((s - (0 if q else 30), ic, nom, "action", f))
+        if q and self.projet and len(q) >= 2:
+            ch = interface.chercher_dans
+            qd = q[2:] if q.startswith("0x") else q
+            res += ch(q, [(n, n) for n in getattr(self, "_liste_textures", [])], "texture", "🎨", self._pal_texture)
+            res += ch(qd, self._index_palette(), "dialogue", "💬", self._pal_dialogue)
+            res += ch(q, [(n, n) for n in getattr(self, "_noms_scenes", {})], "scène", "🗺️", self._pal_scene)
+            res += ch(q, [(n, n) for n in getattr(self, "_liste_modeles", [])], "modèle 3D", "🧊", self._pal_modele)
+            res += ch(q, [(n, n) for n, _c in getattr(self, "_liste_sons_jeu", [])], "son", "🔊", self._pal_son)
+        res.sort(key=lambda r: -r[0])
+        return [r[1:] for r in res]
+
+    def _selectionner(self, liste, i):
+        liste.selection_clear(0, "end")
+        liste.selection_set(i)
+        liste.activate(i)
+        liste.see(i)
+
+    def _pal_texture(self, nom):
+        self._aller("Textures")
+        self.var_tex.set(nom)
+        self.var_modifiees.set(False)
+        self.filtrer_textures()
+        if nom in self._tex_affichees:
+            self._selectionner(self.liste_tex, self._tex_affichees.index(nom))
+            self.voir_texture()
+
+    def _pal_dialogue(self, ident):
+        self._aller("Textes")
+        self.var_txt.set(f"{ident:04X}")
+        self.var_txt_modif.set(False)
+        self.filtrer_textes()
+        if ident in self._txt_affiches:
+            self._selectionner(self.liste_txt, self._txt_affiches.index(ident))
+            self.voir_texte()
+
+    def _pal_scene(self, nom):
+        self._aller("Scènes")
+        self.var_scene.set(nom)
+        self.choisir_scene()
+
+    def _pal_modele(self, nom):
+        self._aller("Modèles 3D")
+        self.var_mod3d.set(nom)
+        self.filtrer_modeles()
+        if nom in self._mod3d:
+            self._selectionner(self.liste_mod3d, self._mod3d.index(nom))
+
+    def _pal_son(self, nom):
+        self._aller("Sons")
+        self.var_son.set(nom)
+        self.var_sons_modif.set(False)
+        self.filtrer_sons()
+        noms = [n for n, _c in self._sons]
+        if nom in noms:
+            self._selectionner(self.liste_sons, noms.index(nom))
+            self.voir_son()
+
     # Onglets en modules séparés : sohmod/onglet_<nom>.py avec creer(app, notebook) -> objet ayant charger(projet).
     # Attribut facultatif POSITION (index de l'onglet, ex. 0 = en premier).
-    ONGLETS_EXTRA = ("accueil", "animations", "musiques", "personnages", "createur", "monde3d", "explorateur")
+    ONGLETS_EXTRA = ("accueil", "animations", "musiques", "personnages", "createur", "monde3d", "mondes", "quetes", "explorateur")
 
     # Petits outils : sous-onglets de l'onglet « 🧰 Outils » (même contrat : sohmod/onglet_<nom>.py, creer(app, notebook)
     # reçoit alors le notebook INTERNE de l'onglet Outils).
@@ -236,7 +510,9 @@ class App(tk.Tk):
         self._entrees = debug.entrees(self.projet.conf.get("sources_soh") or SOURCES_DEFAUT)
         self.filtrer_entrees()
         self._charger_extra()
-        self.dire(f"{len(self._liste_textures)} textures, {len(self._msgs_jeu)} dialogues. Prêt.")
+        interface.decorer(self)
+        interface.recolorer(self)
+        self.dire(f"✅ {len(self._liste_textures)} textures, {len(self._msgs_jeu)} dialogues. Prêt.")
 
     # ================================================================ TEXTURES
     def _onglet_textures(self):
