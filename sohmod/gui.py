@@ -402,7 +402,7 @@ class App(tk.Tk):
 
     # Onglets en modules séparés : sohmod/onglet_<nom>.py avec creer(app, notebook) -> objet ayant charger(projet).
     # Attribut facultatif POSITION (index de l'onglet, ex. 0 = en premier).
-    ONGLETS_EXTRA = ("accueil", "animations", "musiques", "personnages", "createur", "monde3d", "mondes", "quetes", "explorateur")
+    ONGLETS_EXTRA = ("accueil", "animations", "musiques", "personnages", "createur", "monde3d", "mondes", "quetes", "code", "explorateur")
 
     # Petits outils : sous-onglets de l'onglet « 🧰 Outils » (même contrat : sohmod/onglet_<nom>.py, creer(app, notebook)
     # reçoit alors le notebook INTERNE de l'onglet Outils).

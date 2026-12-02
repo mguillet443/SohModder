@@ -37,3 +37,4 @@ SohModder te permet de modifier les **textures** (images), les **dialogues**, le
 
 - Tu ne modifies **jamais** le jeu d'origine. Ton mod contient seulement ce que tu as changé, et le reste vient du jeu.
 - Pour annuler une modification, il y a un bouton « Annuler ma modif » pour les textures et « Remettre le texte du jeu » pour les dialogues.
+22. [Tuto : modifier le vrai code d'un objet du jeu (cocottes géantes)](22-code-des-objets.md) (15 min, demande les sources de SoH)

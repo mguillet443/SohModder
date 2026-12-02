@@ -172,13 +172,15 @@ def compiler(projet, ecrire):
     """Compile SoH avec les scripts du mod. ecrire(ligne) reçoit la sortie. -> (ok, erreurs)
     erreurs = [(fichier du mod, ligne, message)]"""
     _, corresp = deployer(projet)
+    from . import code_acteurs  # code des objets du jeu modifié dans l'onglet « Code des objets »
+    corresp.update(code_acteurs.appliquer_aux_sources(projet, projet.conf["sources_soh"]))
     src = Path(projet.conf["sources_soh"]).expanduser()
     cmd = ["cmake", "--build", str(src / "build-cmake"), "-j4"]
     ecrire(f"Compilation de SoH avec {len(corresp)} script(s)… (1 à 3 minutes)")
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env_compilation())
     erreurs = []
     for ligne in p.stdout:
-        m = re.match(r"(/[^:]+\.cpp):(\d+):(?:\d+:)?\s*(error|erreur|fatal error)[^:]*:\s*(.*)", ligne)
+        m = re.match(r"(/[^:]+\.(?:cpp|c|h)):(\d+):(?:\d+:)?\s*(error|erreur|fatal error)[^:]*:\s*(.*)", ligne)
         if m and m.group(1) in corresp:
             erreurs.append((corresp[m.group(1)], int(m.group(2)), m.group(4)))
             ecrire(f"❌ {corresp[m.group(1)].name}, ligne {m.group(2)} : {m.group(4)}")

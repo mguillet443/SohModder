@@ -252,7 +252,7 @@ CATEGORIES = [
     ("Mon jeu", ["mes lieux", "quêtes", "quetes", "cinématiques"]),
     ("Personnages", ["créer un perso", "creer un perso", "personnage"]),
     ("Son", ["sons", "musiques"]),
-    ("Avancé", ["scripts", "tout le jeu", "outils"]),
+    ("Avancé", ["scripts", "code des objets", "tout le jeu", "outils"]),
     ("Autres", []),
     ("Tester", ["jouer"]),
 ]
