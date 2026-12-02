@@ -26,6 +26,8 @@ SohModder te permet de modifier les **textures** (images), les **dialogues**, le
 18. [Tuto : créer ton propre personnage (qui parle, te suit, te donne un objet, avec ses scripts)](18-creer-un-personnage.md) (20 min, demande les sources de SoH)
 19. [Tuto : modifier un lieu du jeu en 3D (arbres, maison, coffre) avec l'onglet Monde 3D](19-monde-3d.md) (15 min)
 20. [Tuto : construire un monde entier (un village, une forêt et un donjon de 3 salles reliés) avec l'onglet Mes lieux](20-un-monde-entier.md) (30 min, demande Blender et les sources de SoH)
+21. [Tuto : des quêtes et des cinématiques sans code (Bob demande 3 rubis, puis ouvre un passage)](21-quetes-et-cinematiques.md) (25 min, demande les sources de SoH)
+22. [Tuto : modifier le vrai code d'un objet du jeu (cocottes géantes)](22-code-des-objets.md) (15 min, demande les sources de SoH)
 
 ## Le principe en 30 secondes
 
@@ -37,4 +39,3 @@ SohModder te permet de modifier les **textures** (images), les **dialogues**, le
 
 - Tu ne modifies **jamais** le jeu d'origine. Ton mod contient seulement ce que tu as changé, et le reste vient du jeu.
 - Pour annuler une modification, il y a un bouton « Annuler ma modif » pour les textures et « Remettre le texte du jeu » pour les dialogues.
-22. [Tuto : modifier le vrai code d'un objet du jeu (cocottes géantes)](22-code-des-objets.md) (15 min, demande les sources de SoH)
