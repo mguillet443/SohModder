@@ -130,9 +130,28 @@ class App(tk.Tk):
     # Attribut facultatif POSITION (index de l'onglet, ex. 0 = en premier).
     ONGLETS_EXTRA = ("accueil", "animations", "musiques", "personnages", "createur", "monde3d", "explorateur")
 
+    # Petits outils : sous-onglets de l'onglet « 🧰 Outils » (même contrat : sohmod/onglet_<nom>.py, creer(app, notebook)
+    # reçoit alors le notebook INTERNE de l'onglet Outils).
+    ONGLETS_OUTILS = ("verifier", "sauvegarde", "menus", "coffres", "partage")
+
     def _onglets_extra(self):
         import importlib
         self._extra = []
+        cadre = ttk.Frame(self.onglets, padding=4)
+        self.outils = ttk.Notebook(cadre)
+        self.outils.pack(fill="both", expand=True)
+        n_outils = 0
+        for nom in self.ONGLETS_OUTILS:
+            try:
+                mod = importlib.import_module(f".onglet_{nom}", __package__)
+            except ModuleNotFoundError as e:
+                if f"onglet_{nom}" in str(e):
+                    continue
+                raise
+            self._extra.append((nom, mod.creer(self, self.outils)))
+            n_outils += 1
+        if n_outils:
+            self.onglets.add(cadre, text="🧰 Outils")
         for nom in self.ONGLETS_EXTRA:
             try:
                 mod = importlib.import_module(f".onglet_{nom}", __package__)
