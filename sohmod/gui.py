@@ -407,11 +407,11 @@ class App(tk.Tk):
 
     # Onglets en modules séparés : sohmod/onglet_<nom>.py avec creer(app, notebook) -> objet ayant charger(projet).
     # Attribut facultatif POSITION (index de l'onglet, ex. 0 = en premier).
-    ONGLETS_EXTRA = ("accueil", "animations", "musiques", "personnages", "createur", "monde3d", "mondes", "quetes", "code", "explorateur")
+    ONGLETS_EXTRA = ("accueil", "animations", "musiques", "personnages", "createur", "monde3d", "mondes", "quetes", "donjons", "objets", "boutiques", "ennemis", "dialogues", "ocarina", "ambiance", "code", "explorateur", "equipe", "reglages_soh", "journal")
 
     # Petits outils : sous-onglets de l'onglet « 🧰 Outils » (même contrat : sohmod/onglet_<nom>.py, creer(app, notebook)
     # reçoit alors le notebook INTERNE de l'onglet Outils).
-    ONGLETS_OUTILS = ("verifier", "sauvegarde", "menus", "coffres", "partage")
+    ONGLETS_OUTILS = ("verifier", "revue", "sauvegardes_test", "filtres", "micro", "partage", "sauvegarde", "menus", "coffres")
 
     def _onglets_extra(self):
         import importlib

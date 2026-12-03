@@ -246,15 +246,15 @@ class InfoBulle:
 # ---------------------------------------------------------------- barre latérale
 # (titre, mots-clés dans le titre de l'onglet, dans l'ordre d'affichage)
 CATEGORIES = [
-    ("Mon mod", ["mon mod", "accueil"]),
+    ("Mon mod", ["mon mod", "accueil", "équipe", "equipe"]),
     ("Images et textes", ["textures", "textes", "menus", "image"]),
-    ("3D", ["modèles", "modeles", "animations", "monde", "scènes", "scenes"]),
-    ("Mon jeu", ["mes lieux", "quêtes", "quetes", "cinématiques"]),
+    ("3D", ["modèles", "modeles", "animations", "monde", "scènes", "scenes", "ciel", "ambiance"]),
+    ("Mon jeu", ["mes lieux", "quêtes", "quetes", "cinématiques", "donjon", "objets", "boutique", "ennemis", "dialogues", "ocarina"]),
     ("Personnages", ["créer un perso", "creer un perso", "personnage"]),
     ("Son", ["sons", "musiques"]),
     ("Avancé", ["scripts", "code des objets", "tout le jeu", "outils"]),
     ("Autres", []),
-    ("Tester", ["jouer"]),
+    ("Tester", ["jouer", "réglages de soh", "journal"]),
 ]
 
 
