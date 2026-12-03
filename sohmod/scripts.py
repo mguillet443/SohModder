@@ -176,6 +176,10 @@ def compiler(projet, ecrire):
     corresp.update(code_acteurs.appliquer_aux_sources(projet, projet.conf["sources_soh"]))
     src = Path(projet.conf["sources_soh"]).expanduser()
     cmd = ["cmake", "--build", str(src / "build-cmake"), "-j4"]
+    import shutil as _sh
+    import sys as _sys
+    if not _sys.platform.startswith("win") and _sh.which("nice"):
+        cmd = ["nice", "-n", "19"] + cmd  # priorité basse : le PC reste utilisable pendant la compilation
     ecrire(f"Compilation de SoH avec {len(corresp)} script(s)… (1 à 3 minutes)")
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env_compilation())
     erreurs = []
