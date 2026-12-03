@@ -283,18 +283,30 @@ class BarreLaterale(tk.Frame):
         self._garde = True
         self.app, self.notebook = app, notebook
         self.pack_propagate(False)
+        # zone qui défile (molette) : avec beaucoup d'onglets, la barre dépasse de l'écran
+        self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0, width=self.LARGEUR)
+        self.defil = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
+        self.canvas.configure(yscrollcommand=self._barre_defil)
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.inner = tk.Frame(self.canvas)
+        self._fen = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
+        self.inner.bind("<Configure>", lambda _e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
+        self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self._fen, width=e.width))
+        for w in (self.canvas, self.inner):
+            w.bind("<Enter>", lambda _e: self._molette(True))
+            w.bind("<Leave>", lambda _e: self._molette(False))
         self.items = {}   # id onglet -> label
         self.categories = []
         self.reconstruire()
         notebook.bind("<<NotebookTabChanged>>", lambda _e: self.suivre(), add="+")
 
     def reconstruire(self):
-        for c in self.winfo_children():
+        for c in self.inner.winfo_children():
             c.destroy()
         self.items.clear()
         self.categories = classer_onglets(self.notebook)
         for n, (titre, onglets) in enumerate(self.categories, 1):
-            ligne = tk.Frame(self)
+            ligne = tk.Frame(self.inner)
             ligne.pack(fill="x", pady=(10 if n > 1 else 6, 1))
             ligne._role = "ligne"
             t = tk.Label(ligne, text=titre.upper(), anchor="w", padx=14)
@@ -305,7 +317,7 @@ class BarreLaterale(tk.Frame):
                 k._role = "titre"
                 k.pack(side="right")
             for tab, texte in onglets:
-                lb = tk.Label(self, text=texte, anchor="w", padx=18, pady=5, cursor="hand2")
+                lb = tk.Label(self.inner, text=texte, anchor="w", padx=18, pady=5, cursor="hand2")
                 lb._role = "item"
                 lb.pack(fill="x", padx=6, pady=1)
                 lb.bind("<Button-1>", lambda _e, t=tab: self.notebook.select(t))
@@ -314,6 +326,37 @@ class BarreLaterale(tk.Frame):
                 self.items[tab] = lb
         self.habiller()
         self.suivre()
+
+    def _barre_defil(self, a, b):
+        """la barre de défilement n'apparaît que si tout ne tient pas"""
+        if float(a) <= 0.0 and float(b) >= 1.0:
+            self.defil.pack_forget()
+        else:
+            self.defil.pack(side="right", fill="y", before=self.canvas)
+        self.defil.set(a, b)
+
+    def _molette(self, oui):
+        if oui:
+            self.bind_all("<MouseWheel>", lambda e: self.canvas.yview_scroll(int(-e.delta / 120) or (-1 if e.delta > 0 else 1), "units"))
+            self.bind_all("<Button-4>", lambda _e: self.canvas.yview_scroll(-2, "units"))
+            self.bind_all("<Button-5>", lambda _e: self.canvas.yview_scroll(2, "units"))
+        else:
+            for ev in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+                self.unbind_all(ev)
+
+    def _voir(self, w):
+        """fait défiler pour que l'onglet actif soit visible"""
+        try:
+            self.update_idletasks()
+            h = self.inner.winfo_height() or 1
+            y0, y1 = w.winfo_y() / h, (w.winfo_y() + w.winfo_height()) / h
+            a, b = self.canvas.yview()
+            if y0 < a:
+                self.canvas.yview_moveto(y0)
+            elif y1 > b:
+                self.canvas.yview_moveto(y1 - (b - a))
+        except tk.TclError:
+            pass
 
     def _survol(self, w, oui):
         P = self.app._palette
@@ -333,7 +376,9 @@ class BarreLaterale(tk.Frame):
         f_item = (pol.actual("family"), pol.actual("size"))
         f_titre = (pol.actual("family"), max(8, pol.actual("size") - 2), "bold")
         self.configure(bg=P["lateral"])
-        for ligne in self.winfo_children():
+        self.canvas.configure(bg=P["lateral"])
+        self.inner.configure(bg=P["lateral"])
+        for ligne in self.inner.winfo_children():
             ligne.configure(bg=P["lateral"])
             for w in (ligne,) + tuple(ligne.winfo_children()):
                 role = getattr(w, "_role", "")
@@ -351,6 +396,8 @@ class BarreLaterale(tk.Frame):
                 lb.configure(bg=P["lateral_sel"], fg="#ffffff")
             else:
                 lb.configure(bg=P["lateral"], fg=P["lateral_fg"])
+        if actif is not None:
+            self.after_idle(lambda: self._voir(actif))
 
     def aller_categorie(self, n):
         if 1 <= n <= len(self.categories):
