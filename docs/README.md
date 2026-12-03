@@ -28,6 +28,12 @@ SohModder te permet de modifier les **textures** (images), les **dialogues**, le
 20. [Tuto : construire un monde entier (un village, une forêt et un donjon de 3 salles reliés) avec l'onglet Mes lieux](20-un-monde-entier.md) (30 min, demande Blender et les sources de SoH)
 21. [Tuto : des quêtes et des cinématiques sans code (Bob demande 3 rubis, puis ouvre un passage)](21-quetes-et-cinematiques.md) (25 min, demande les sources de SoH)
 22. [Tuto : modifier le vrai code d'un objet du jeu (cocottes géantes)](22-code-des-objets.md) (15 min, demande les sources de SoH)
+29. [Travailler à plusieurs sur un mod (git sans terminal, tâches d'équipe)](29-travailler-a-plusieurs.md) (10 min, demande un compte GitHub)
+23. [Réglages de SoH, sauvegardes de test, paquet joueur](23-reglages-et-partage.md)
+25. [Objets, boutiques et ennemis sur mesure (variantes d'objets, étagères et prix, ennemis personnalisés)](25-objets-boutiques-ennemis.md) (15 min, demande les sources de SoH)
+28. [Tuto : changer le ciel et la lumière d'un lieu, filtrer les textures, enregistrer ta voix](28-ciel-filtres-micro.md) (20 min)
+26. [Tuto : fabriquer un donjon avec des briques (clés, portes, interrupteurs, torches, coffres)](26-donjons.md) (20 min, demande les sources de SoH)
+27. [Tuto : des conversations à choix (arbres de dialogue) et des chants d'ocarina inventés](27-dialogues-et-ocarina.md) (25 min, demande les sources de SoH)
 
 ## Le principe en 30 secondes
 

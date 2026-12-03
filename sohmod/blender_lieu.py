@@ -39,6 +39,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lieux_regles as R  # noqa: E402
 import blender_import as bi  # noqa: E402
 import blender_paysage as PAY  # noqa: E402
+import blender_donjon as DON  # noqa: E402
 
 ECHELLE = 0.01  # unités du jeu -> mètres Blender
 _ts_vu = None   # dernier « acteurs_ts » d'export.json que ce Blender connaît (le sien, ou celui qu'il a rechargé)
@@ -216,7 +217,7 @@ def exporter():
                 avert.append(f"le passage « {ob.name} » relie des salles inconnues ({a} / {b})")
                 continue
             passages.append({"nom": ob.name, "salle_a": noms.index(a), "salle_b": noms.index(b), "x": x, "y": y, "z": z,
-                             "ry": cap(ob)})
+                             "ry": cap(ob), **DON.infos_porte(ob)})  # porte de donjon : acteur + params en plus
         elif ob.get("soh_acteur") is not None:
             x, y, z = vers_jeu(ob.matrix_world.translation)
             salles[s]["acteurs"].append({"id": int(ob["soh_acteur"]), "x": x, "y": y, "z": z, "rx": int(ob.get("soh_rx", 0)),
@@ -285,7 +286,7 @@ def exporter():
     sorties.sort(key=lambda z: z["nom"])
     out = {"nom": cfg.get("nom", ""), "slug": cfg.get("slug", ""), "salles": salles, "collision": collision, "eau": eau,
            "departs": sorted(departs, key=lambda d: d["index"]), "sorties": sorties, "passages": passages,
-           "types_vus": nb_cle}
+           "types_vus": nb_cle, "briques": DON.lister(salle_de, cols, par)}
     # --- acteurs : export.json est la source unique ; si SohModder l'a modifié depuis que ce Blender l'a lu, il gagne
     global _ts_vu
     ancien = _lire_export(dossier)
@@ -739,7 +740,7 @@ class SOH_PT_lieu(bpy.types.Panel):
 
 
 CLASSES = (SOH_OT_salle, SOH_OT_entree, SOH_OT_passage, SOH_OT_sortie, SOH_OT_type_sol, SOH_OT_forme, SOH_OT_importer,
-           SOH_OT_exporter, SOH_PT_lieu) + PAY.CLASSES
+           SOH_OT_exporter, SOH_PT_lieu) + PAY.CLASSES + DON.CLASSES
 
 
 def enregistrer():
@@ -748,6 +749,10 @@ def enregistrer():
             bpy.utils.register_class(c)
         except ValueError:
             pass
+    try:
+        DON.enregistrer_proprietes()
+    except Exception as e:  # déjà enregistrées
+        print("[SohModder] donjon :", e)
 
 
 @bpy.app.handlers.persistent

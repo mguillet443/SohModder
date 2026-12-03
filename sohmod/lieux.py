@@ -34,6 +34,7 @@ from pathlib import Path
 from PIL import Image
 
 from . import creation as C
+from . import donjons as DJ
 from . import lieux_regles as R
 from . import paysage_modeles as PM
 from . import scenes as S
@@ -738,6 +739,12 @@ def construire(projet, lieu, exp, valeurs_sorties, avert):
             avert.append(f"« {nom} » {s['nom']} : {len(tris)} triangles découpés automatiquement en {n_morceaux} display lists")
         acteurs = [a for a in s.get("acteurs", [])]
         objets = S.objets_necessaires(sources, acteurs, [])
+        _, _, obj_num = S.table_acteurs(sources)
+        for p in exp.get("passages", []):   # une porte de donjon (ex. porte du boss) a besoin de son objet dans les 2 salles
+            if r in (p.get("salle_a"), p.get("salle_b")):
+                for o in p.get("objets", []):
+                    if obj_num.get(o.upper()) is not None and obj_num[o.upper()] not in objets:
+                        objets.append(obj_num[o.upper()])
         chemin = f"{pref}_room_{r}"
         res[chemin] = recomposer_plus(modele_salle, {0x0A: cmd_mesh_multi(dls), 0x01: S.acteurs_en_octets(acteurs),
                                                       0x0B: S.objets_en_octets(objets)}, supprimer=(0x18,))
@@ -776,8 +783,15 @@ def construire(projet, lieu, exp, valeurs_sorties, avert):
             avert.append(f"« {nom} » : le passage « {p.get('nom', '?')} » relie des salles qui n'existent pas ou la même salle")
             continue
         # sides[0] = côté -z local (derrière) = salle A ; sides[1] = côté +z local (devant, là où pointe la flèche) = salle B
-        portes.append((a, b, id_holl, int(round(p["x"])), int(round(p["y"])), int(round(p["z"])),
-                       int(p.get("ry", 0)), PARAMS_HOLL))
+        ident, params = id_holl, PARAMS_HOLL
+        if p.get("acteur"):     # porte de donjon (Door_Shutter...) à la place du plan invisible
+            ident = next((k for k, v in num_acteurs.items() if v == "ACTOR_" + p["acteur"] or v == p["acteur"]), None)
+            if ident is None:
+                avert.append(f"« {nom} » : l'acteur de porte {p['acteur']} n'existe pas dans cette version de SoH")
+                continue
+            params = int(p.get("params", 0))
+        portes.append((a, b, ident, int(round(p["x"])), int(round(p["y"])), int(round(p["z"])),
+                       int(p.get("ry", 0)), params))
     if len(salles) > 1 and not portes:
         avert.append(f"« {nom} » : {len(salles)} salles mais aucun passage : Link ne pourra pas aller de l'une à l'autre")
     reliees = {x for p in portes for x in p[:2]}
@@ -974,9 +988,10 @@ def generer_cpp(projet, p=None):
     if groupe is None:
         raise OSError("les 8 emplacements de test sont pris par « Créer une scène » : aucun ne peut servir d'aiguillage")
     defs, routes = [], []
+    cases_cles = DJ.indice_cles([sl for sl in p["lieux"] if DJ.lieu_a_des_cles((exporte(projet, sl) or {}).get("briques"))])
     for sl in p["lieux"]:
         casier = lieux[sl].get("casier") or casiers_libres(projet)[0]
-        defs.append(f'    {{ {_c(sl)}, {_c(PREFIXE + sl)}, {CASIERS[casier]} }},')
+        defs.append(f'    {{ {_c(sl)}, {_c(PREFIXE + sl)}, {CASIERS[casier]}, {cases_cles.get(sl, -1)} }},')
     for r in p["routes"]:
         ctx = str(r["contexte"]) if "contexte_const" not in r else f"1000 + {r['contexte_const']}"
         routes.append(f"    {{ {ctx}, 0x{r['jeton']:X}, {r['lieu']}, {r['entree']} }},  // {r['de']} : {r['zone']}")
@@ -1035,6 +1050,7 @@ struct DefLieu {
     const char* nom;      // identifiant dans le projet
     const char* fichier;  // nom de la scène : scenes/shared/<fichier>/<fichier>
     int casier;           // SCENE_xxx dans lequel il est chargé
+    int cles;             // case de gSaveContext.mapIndex (compteur de petites clés / grosse clé du donjon), -1 = aucune
 };
 
 struct Route {
@@ -1120,11 +1136,24 @@ static void LireDemarrage(void* gameState) {
     }
 }
 
+// Donjons de mod : le jeu compte les clés dans dungeonKeys[mapIndex] et ne règle mapIndex que dans ses propres scènes.
+// Dans un casier de test il garderait l'ancienne valeur (celle de la forêt, du Temple du Feu...) : on le règle nous-mêmes.
+static void ReglerCles(int16_t sceneNum) {
+    if (sceneNum < 0 || sceneNum >= SCENE_ID_MAX || sLieuDansScene[sceneNum] < 0) {
+        return;
+    }
+    int cases = gLieux[sLieuDansScene[sceneNum]].cles;
+    if (cases >= 0) {
+        gSaveContext.mapIndex = cases;
+    }
+}
+
 static void EnregistrerLieux() {
     for (int i = 0; i < SCENE_ID_MAX; i++) {
         sLieuDansScene[i] = -1;
     }
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnGameFrameUpdate>(ChaqueImage);
+    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnSceneInit>(ReglerCles);
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnZTitleUpdate>(LireDemarrage);
 }
 static RegisterShipInitFunc initLieux(EnregistrerLieux);
@@ -1315,6 +1344,7 @@ def preparer_blender(projet, sl):
         if s2 != sl:
             dests.append({"nom": f"Mon lieu : {l2.get('nom', s2)}", "type": "lieu", "lieu": s2, "entree": 0})
     cfg = {"nom": lieu.get("nom", sl), "slug": sl, "dossier": str(d), "presets": presets, "destinations": dests,
+           "acteurs_donjon": {n: ids[n] for n in DJ.noms_acteurs() if n in ids},
            "dossier_textures": str(tex), "texture_sol": sol, "textures_paysage": textures_paysage(projet),
            "modele": lieu.get("modele", "vide"),
            "types_collision": {k: v["nom"] for k, v in R.TYPES.items()}}

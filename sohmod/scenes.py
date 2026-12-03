@@ -281,6 +281,11 @@ def objets_necessaires(sources, acteurs, objets):
         o = obj_acteur.get(num.get(a["id"], ""))
         if o and not o.startswith("GAMEPLAY_") and o in obj_num and obj_num[o] not in out:
             out.append(obj_num[o])
+        # briques de donjon : certains acteurs (interrupteur, bloc) dessinent avec gameplay_dangeon_keep
+        from . import donjons as DJ
+        for sup in DJ.objets_supplementaires(num.get(a["id"], ""), a.get("params", 0)):
+            if sup in obj_num and obj_num[sup] not in out:
+                out.append(obj_num[sup])
     return out
 
 

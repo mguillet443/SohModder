@@ -258,7 +258,7 @@ class Projet:
         creation.appliquer_au_mod(self, A, res, avert)
         # modules supplémentaires (animations, musiques, personnages…) : appliquer_au_mod(projet, archive, res, avert)
         import importlib
-        for nom in ("animations", "musiques", "midi", "personnages", "createur", "quetes", "monde", "lieux"):
+        for nom in ("animations", "musiques", "midi", "personnages", "createur", "quetes", "monde", "lieux", "ambiance", "objets", "boutiques", "ennemis", "dialogues", "ocarina"):
             try:
                 mod = importlib.import_module(f".{nom}", __package__)
             except ModuleNotFoundError as e:
@@ -368,4 +368,11 @@ class Projet:
             mods = self.soh / "mods"
             mods.mkdir(exist_ok=True)
             shutil.copy(sortie, mods / sortie.name)
+            try:  # réglages imposés par le mod (reglages_soh.json)
+                from .reglages_soh import appliquer_reglages_mod
+                n, msg = appliquer_reglages_mod(self)
+                if n or "ferme-le" in msg:
+                    avert = list(avert) + [msg]
+            except Exception as e:
+                avert = list(avert) + [f"réglages du mod non appliqués : {e}"]
         return sortie, len(res), avert
