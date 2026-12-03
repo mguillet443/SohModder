@@ -34,6 +34,7 @@ SohModder te permet de modifier les **textures** (images), les **dialogues**, le
 28. [Tuto : changer le ciel et la lumière d'un lieu, filtrer les textures, enregistrer ta voix](28-ciel-filtres-micro.md) (20 min)
 26. [Tuto : fabriquer un donjon avec des briques (clés, portes, interrupteurs, torches, coffres)](26-donjons.md) (20 min, demande les sources de SoH)
 27. [Tuto : des conversations à choix (arbres de dialogue) et des chants d'ocarina inventés](27-dialogues-et-ocarina.md) (25 min, demande les sources de SoH)
+24. [Tester et vérifier ton mod : journal du jeu expliqué, captures, « Vérifier mon mod », revue des lieux](24-tester-et-verifier.md) (10 min)
 
 ## Le principe en 30 secondes
 
