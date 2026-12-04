@@ -532,12 +532,40 @@ def importer_niveau(chemin, echelle=1.0):
 
 
 # ================================================================================ boutons Blender
-def destinations_items(self, context):
+_DESTS = []        # gardé en mémoire : Blender exige que la liste d'un menu dynamique reste référencée
+_DESTS_ITEMS = []
+
+
+def toutes_destinations():
+    """Mes lieux (lus EN DIRECT dans le dossier du mod : un lieu créé après l'ouverture de Blender apparaît aussi)
+    en premier, puis les lieux du jeu."""
     cfg = config() or {}
-    items = []
-    for i, d in enumerate(cfg.get("destinations", [])):
-        items.append((str(i), d["nom"], ""))
-    return items or [("0", "(aucune)", "")]
+    ici = os.path.basename(dossier_lieu())
+    racine = os.path.dirname(dossier_lieu())
+    mes = []
+    try:
+        for d in sorted(os.listdir(racine)):
+            f = os.path.join(racine, d, "lieu.json")
+            if d != ici and os.path.exists(f):
+                try:
+                    nom = json.load(open(f)).get("nom", d)
+                except (OSError, ValueError):
+                    nom = d
+                mes.append({"nom": f"Mon lieu : {nom}", "type": "lieu", "lieu": d, "entree": 0})
+    except OSError:
+        pass
+    vus = {m["lieu"] for m in mes}
+    autres = [x for x in cfg.get("destinations", []) if x.get("type") != "lieu" or x.get("lieu") not in vus]
+    lieux_cfg = [x for x in autres if x.get("type") == "lieu" and x.get("lieu") != ici]
+    jeu = [x for x in autres if x.get("type") != "lieu"]
+    return mes + lieux_cfg + jeu
+
+
+def destinations_items(self, context):
+    global _DESTS, _DESTS_ITEMS
+    _DESTS = toutes_destinations()
+    _DESTS_ITEMS = [(str(i), ("» " if d.get("type") == "lieu" else "") + d["nom"], "") for i, d in enumerate(_DESTS)]
+    return _DESTS_ITEMS or [("0", "(aucune)", "")]
 
 
 def salles_items(self, context):
@@ -613,7 +641,8 @@ class SOH_OT_sortie(bpy.types.Operator):
 
     def execute(self, context):
         cfg = config() or {}
-        d = cfg.get("destinations", [{"nom": "?", "type": "jeu", "entree": 238}])[int(self.dest)]
+        dests = _DESTS or toutes_destinations() or [{"nom": "?", "type": "jeu", "entree": 238}]
+        d = dests[min(int(self.dest), len(dests) - 1)]
         loc = context.scene.cursor.location
         bpy.ops.mesh.primitive_cube_add(size=1, location=(loc.x, loc.y, loc.z + 1))
         z = context.active_object
