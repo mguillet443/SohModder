@@ -979,7 +979,7 @@ class OngletMonde3D:
             messagebox.showinfo("Tester ici", "Je ne sais pas comment entrer dans ce lieu depuis le jeu. "
                                 "Fabrique le mod (onglet Jouer) et rends-toi-y avec le menu Developer Tools de SoH.")
             return
-        if not debug.module_present(self.projet.soh):
+        if not debug.module_present(self.projet):
             messagebox.showwarning("Tester ici", "Ton SoH n'a pas le module de lancement en debug de SohModder : le jeu va "
                                    "se lancer normalement, utilise le menu Developer Tools > Warp pour aller dans ce lieu.")
         age = app.var_age.get() if hasattr(app, "var_age") else "enfant"
@@ -1012,7 +1012,8 @@ class OngletMonde3D:
         age = app.var_age.get() if hasattr(app, "var_age") else "enfant"
         niveau = debug.NIVEAUX.index(app.var_niveau.get()) if hasattr(app, "var_niveau") else 1
         heure = int(app.var_heure.get()) if hasattr(app, "var_heure") else 12
-        debug.preparer(self.projet.soh, num, age, niveau, heure, True)
+        debug.preparer(self.projet.soh, num, age, niveau, heure, True,
+                       extra={"lieu": sl, "depart": entrees[0][0] if entrees else 0})
         app.lancer(True, True, garder_debug=True)
         app.dire("Le mod est fabriqué et le jeu se lance dans ton lieu (détails dans l'onglet Jouer).")
 

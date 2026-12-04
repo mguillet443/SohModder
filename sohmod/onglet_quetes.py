@@ -1412,9 +1412,7 @@ class FenetreApercu3D(tk.Toplevel):
         try:
             import re
             from . import createur, monde, scenes
-            sc, _ = createur._scenes_sources(ctx.sources)
-            dossier = {c: d for d, c in sc.items()}.get(cine["lieu"])
-            A = projet.archive
+            A, dossier = Q.archive_et_scene(projet, cine["lieu"], ctx)
             salles = scenes.scenes(A).get(dossier)
             salle = salles[0]
             ressource = scenes.couches(A, salle)[0][1]

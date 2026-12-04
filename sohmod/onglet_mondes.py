@@ -323,7 +323,7 @@ class _Mondes:
             messagebox.showinfo("Il faut recompiler SoH", "Les lieux utilisent un petit morceau de C++ (scripts/lieux_auto.cpp) "
                                 "qui n'est pas encore dans ton SoH. Va dans l'onglet 📜 Scripts, clique sur « Compiler », "
                                 "puis reviens tester.")
-        debug.preparer(self.projet.soh, num, "enfant", 1, 12, True)
+        debug.preparer(self.projet.soh, num, "enfant", 1, 12, True, extra={"lieu": sl, "depart": e})
         self.app.lancer(True, True, garder_debug=True)
 
     def relier_porte_jeu(self):

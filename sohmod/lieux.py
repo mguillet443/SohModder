@@ -1095,6 +1095,31 @@ static int ContexteActuel(PlayState* play) {
     return 1000 + s;
 }
 
+// ---- fonctions exportées pour les autres scripts générés (quêtes, ennemis, chants d'ocarina...) : « Link est dans TON lieu ? »
+// Un lieu du mod n'a pas de numéro de scène à lui (il occupe un casier) : on donne son identifiant (le « slug »).
+extern "C" const char* SohMod_LieuDeScene(int sceneNum) {
+    if (sceneNum >= 0 && sceneNum < SCENE_ID_MAX && sLieuDansScene[sceneNum] >= 0) {
+        return gLieux[sLieuDansScene[sceneNum]].nom;
+    }
+    return "";
+}
+
+// identifiant du lieu du mod où est Link en ce moment, "" s'il est dans un lieu du jeu d'origine
+extern "C" const char* SohMod_LieuActuel() {
+    return gPlayState != nullptr ? SohMod_LieuDeScene(gPlayState->sceneNum) : "";
+}
+
+// numéro d'entrée à donner au jeu (nextEntranceIndex) pour aller dans ce lieu, au départ de Link n° `depart` ; -1 si inconnu
+extern "C" int SohMod_EntreeLieu(const char* slug, int depart) {
+    for (int i = 0; i < gNbLieux; i++) {
+        if (slug != nullptr && strcmp(slug, gLieux[i].nom) == 0) {
+            Aiguiller(i, depart);
+            return ENTREE_AIGUILLAGE;
+        }
+    }
+    return -1;
+}
+
 static void ChaqueImage() {
     PlayState* play = gPlayState;
     if (play == nullptr || play->transitionTrigger != TRANS_TRIGGER_START) {

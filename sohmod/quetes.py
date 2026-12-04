@@ -25,7 +25,7 @@ import unicodedata
 import uuid
 from pathlib import Path
 
-from . import createur
+from . import createur, lieux_communs
 from . import textes as T_
 
 FICHIER = "quetes.json"
@@ -282,6 +282,10 @@ class Contexte:
         return self._une_fois("persos", f)
 
     def lieux(self):
+        """[(valeur, nom)] : tes lieux (« mod:<slug> », 🗺️) en tête, puis ceux du jeu (SCENE_xxx)"""
+        return self._lieux_mod() + self._lieux_jeu()
+
+    def _lieux_jeu(self):
         def f():
             from . import scenes
             sc, _ = createur._scenes_sources(self.sources)
@@ -291,11 +295,23 @@ class Contexte:
             return sorted(out, key=lambda x: x[1])
         return self._une_fois("lieux", f)
 
+    def _lieux_mod(self):
+        """tes lieux de « Mes lieux » (🗺️), en tête de la liste ; jamais d'erreur si le projet n'en a pas"""
+        try:
+            return [(l["valeur"], l["nom"]) for l in lieux_communs.liste(self.projet, jeu=False) if l["type"] == "mod"] if self.projet else []
+        except Exception:
+            return []
+
     def entrees(self):
+        """[(valeur, nom)] : les départs de Link de tes lieux (« mod:<slug>:<n> ») en tête, puis les entrées du jeu"""
         def f():
             from . import debug
             return [(n, nom) for n, nom in debug.entrees(self.sources)]
-        return self._une_fois("entrees", f)
+        try:
+            mod = lieux_communs.paires_entrees(self.projet)
+        except Exception:
+            mod = []
+        return mod + self._une_fois("entrees", f)
 
     def objets_gi(self):
         def f():
@@ -518,6 +534,7 @@ class Generateur:
     def __init__(self, projet, d):
         self.projet, self.d = projet, d
         self.ctx = Contexte(projet)
+        self.mod = lieux_communs.Resolveur(projet)   # tes lieux de « Mes lieux » (pas de SCENE_xxx : voir lieux_communs)
         self.avert = []
         self.persos = {p["nom"]: p for p in createur.charger_tous(projet)}
         self.seqs = []             # [(commentaire, [lignes d'étapes])]
@@ -541,6 +558,12 @@ class Generateur:
         if not c:
             self.avert.append(f"{contexte} : aucun lieu choisi")
             return -1
+        if lieux_communs.est_mod(c):
+            n = self.mod.numero(c, contexte)
+            if n is None:
+                self.avert.append(f"{contexte} : le lieu « {lieux_communs.analyser(c)[0]} » n'existe plus dans « Mes lieux »")
+                return -1
+            return n
         return c
 
     @staticmethod
@@ -565,6 +588,12 @@ class Generateur:
         if t == "rubis":
             return L("RUBIS", (int(e.get("n", 0)),))
         if t == "teleporter":
+            if lieux_communs.est_mod(e.get("entree")):   # un départ de Link dans un de tes lieux
+                r = self.mod.numero_entree(e.get("entree"), contexte)
+                if r is None:
+                    self.avert.append(f"{contexte} : le lieu « {lieux_communs.analyser(e.get('entree'))[0]} » n'existe plus")
+                    return None
+                return L("TELEPORTER", (0, r[0], r[1]))
             return L("TELEPORTER", (int(e.get("entree") or 0),))
         if t == "apparaitre_perso":
             p = _pos(e.get("pos"))
@@ -735,7 +764,7 @@ class Generateur:
         tables += "static const Seq gSeqs[] = {\n" + "\n".join(tab_seqs) + "\n};\n\n"
         tables += "static const Evt gEvts[] = {\n" + "\n".join(evts) + "\n};\n"
         tpl = (DOSSIER_CPP / "quetes.cpp.tpl").read_text()
-        return tpl.replace("@@ENUMS@@", _enums()).replace("@@TABLES@@", tables)
+        return tpl.replace("@@ENUMS@@", _enums()).replace("@@LIEUX_MOD@@", self.mod.cpp()).replace("@@TABLES@@", tables)
 
 
 def generer(projet, d=None):
@@ -853,20 +882,29 @@ def point_au_temps(plans, t):
     return None
 
 
+def archive_et_scene(projet, valeur, ctx=None):
+    """-> (archive où lire le lieu, dossier de la scène). `valeur` : SCENE_xxx d'un lieu du jeu, ou « mod:<slug> » (ton lieu)."""
+    if lieux_communs.est_mod(valeur):
+        from . import lieux
+        return lieux.archive_vue(projet), lieux.PREFIXE + lieux_communs.analyser(valeur)[0]
+    ctx = ctx or Contexte(projet)
+    sc, _ = createur._scenes_sources(ctx.sources)
+    return projet.archive, {c: dd for dd, c in sc.items()}.get(valeur)
+
+
 def triangles_du_lieu(projet, const, ctx=None):
     """Triangles de collision (n, 3, 3) du lieu, pour dessiner la carte vue du dessus. [] si introuvable."""
     import numpy as np
     from . import monde, scenes
     ctx = ctx or Contexte(projet)
     try:
-        sc, _ = createur._scenes_sources(ctx.sources)
-        dossier = {c: dd for dd, c in sc.items()}.get(const)
-        salles = scenes.scenes(projet.archive).get(dossier)
+        A, dossier = archive_et_scene(projet, const, ctx)
+        salles = scenes.scenes(A).get(dossier)
         if not salles:
             return np.zeros((0, 3, 3))
-        nom = monde._nom_collision(projet.archive, salles[0])
+        nom = monde._nom_collision(A, salles[0])
         if not nom:
             return np.zeros((0, 3, 3))
-        return monde.triangles_collision(monde.lire_collision(projet.archive.lire(nom)))
+        return monde.triangles_collision(monde.lire_collision(A.lire(nom)))
     except Exception:
         return np.zeros((0, 3, 3))

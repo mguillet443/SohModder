@@ -4,7 +4,7 @@ import threading
 import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
-from . import createur, debug, donnees as donnees_jeu, scenes, scripts
+from . import createur, debug, donnees as donnees_jeu, lieux, lieux_communs, scenes, scripts
 from . import textes as textes_jeu
 
 TITRE = "  🧙 Créer un personnage  "
@@ -508,14 +508,14 @@ class OngletCreateur:
         if not pl:
             self.lbl_place.config(text="Pas encore placé dans une scène.")
         else:
-            self.lbl_place.config(text="📍 Placé dans : " + ", ".join(scenes.nom_scene(q["scene"]) for q in pl)
+            self.lbl_place.config(text="📍 Placé dans : " + ", ".join(scenes.nom_scene(q["scene"], lieux.noms_lieux(self.projet)) for q in pl)
                                   + ". Tu peux ajuster sa position dans l'onglet Scènes.")
 
     def placer(self):
         if not self.cur or not self.enregistrer():
             return
-        A = self.projet.archive
-        noms = {scenes.nom_scene(s): s for s in scenes.scenes(A)}
+        A = lieux.archive_vue(self.projet)   # le jeu + tes lieux (🗺️, en tête)
+        noms = scenes.liste_scenes(self.projet, scenes.scenes(A))
         fen = tk.Toplevel(self.frame)
         fen.title("Où placer le personnage ?")
         fen.transient(self.frame.winfo_toplevel())
@@ -523,7 +523,7 @@ class OngletCreateur:
             "Choisis la scène. Le personnage est posé juste devant l'endroit où Link arrive. "
             "Tu pourras le déplacer ensuite dans l'onglet 🗺️ Scènes (cherche « Personnage créé »).")).pack()
         v = tk.StringVar(value="Forêt Kokiri (spot04)")
-        cb = ttk.Combobox(fen, textvariable=v, values=sorted(noms), width=40)
+        cb = ttk.Combobox(fen, textvariable=v, values=list(noms), width=40)
         cb.pack(padx=8)
 
         def go():
@@ -538,7 +538,7 @@ class OngletCreateur:
                 messagebox.showerror("Placer", str(e))
                 return
             self.maj_placements()
-            self.app.dire(f"Placé dans {scenes.nom_scene(scene)} en ({pl['x']}, {pl['y']}, {pl['z']}).")
+            self.app.dire(f"Placé dans {scenes.nom_scene(scene, lieux.noms_lieux(self.projet))} en ({pl['x']}, {pl['y']}, {pl['z']}).")
             if hasattr(self.app, "_charger_scenes"):
                 pass
 
@@ -571,8 +571,12 @@ class OngletCreateur:
 
     def _jouer(self, placements):
         entree = next((q["entree"] for q in reversed(placements) if q.get("entree") is not None), None)
-        if entree is not None and debug.module_present(self.projet.soh):
-            debug.preparer(self.projet.soh, entree, self.app.var_age.get(), debug.NIVEAUX.index(self.app.var_niveau.get()), 12, True)
+        if entree is not None and debug.module_present(self.projet):
+            try:   # entrée du jeu, ou aiguillage vers ton lieu
+                lieux_communs.preparer_lancement(self.projet, entree, self.app.var_age.get(),
+                                                 debug.NIVEAUX.index(self.app.var_niveau.get()), 12, True)
+            except (ValueError, OSError) as ex:
+                self.ecrire(f"⚠️ {ex}")
             self.app.lancer(True, True, garder_debug=True)
             self.ecrire("🐞 Démarrage dans la scène où le personnage est placé.")
         else:

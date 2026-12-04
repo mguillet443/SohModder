@@ -80,8 +80,10 @@ def entrees(sources_soh):
     return fav + sorted(autres, key=lambda e: e[1])
 
 
-def preparer(dossier_soh, entree, age="enfant", niveau=1, heure=12, outils_dev=True):
+def preparer(dossier_soh, entree, age="enfant", niveau=1, heure=12, outils_dev=True, extra=None):
+    """`extra` : informations en plus gardées pour « relancer au même endroit » (ex. {"lieu": slug, "depart": 0} : un lieu du mod)"""
     cfg = {"entree": entree, "age": age, "niveau": niveau, "heure": heure, "outils_dev": outils_dev}
+    cfg.update(extra or {})
     (Path(dossier_soh) / "sohmod_debug.json").write_text(json.dumps(cfg))
     return cfg
 
@@ -93,12 +95,24 @@ def annuler(dossier_soh):
 
 
 def module_present(dossier_soh):
-    """Le lancement en debug a besoin du module SohModderDebug compilé dans SoH."""
+    """Le lancement en debug a besoin du module SohModderDebug COMPILÉ dans le programme SoH lancé.
+    dossier_soh = un Projet (on prend le dossier du programme) ou un dossier."""
+    d = Path(getattr(dossier_soh, "soh_exe", dossier_soh))
     for nom in ("soh.elf", "soh.exe", "soh"):
-        f = Path(dossier_soh) / nom
+        f = d / nom
         if f.is_file():
             try:
                 return b"sohmod_debug.json" in f.read_bytes()
             except OSError:
                 return False
     return False
+
+
+MESSAGE_SANS_MODULE = (
+    "Le SoH que SohModder lance n'a pas le module de lancement en debug.\n\n"
+    "Ce n'est pas le fichier SohModderDebug.cpp qui manque : il faut que SoH soit RECOMPILÉ avec ses sources "
+    "(SohModder y installe ce fichier tout seul), puis lancer CE SoH recompilé. Un SoH téléchargé tout fait "
+    "(AppImage, version Windows) ne l'a jamais.\n\n"
+    "→ Onglet Scripts : « Compiler », puis indique à SohModder le dossier du SoH compilé "
+    "(build-cmake/soh) comme dossier de Ship of Harkinian.\n\n"
+    "En attendant, le jeu se lance normalement : menu de SoH > Developer Tools > Warp pour te téléporter.")

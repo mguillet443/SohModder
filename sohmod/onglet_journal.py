@@ -9,7 +9,7 @@ from tkinter import messagebox, ttk
 
 from PIL import Image, ImageTk
 
-from . import debug, journal
+from . import debug, journal, lieux_communs
 
 MAX_LIGNES = 4000
 
@@ -280,7 +280,7 @@ class OngletJournal:
             messagebox.showinfo("Au même endroit", "Je ne sais pas encore où te remettre : lance d'abord une fois le jeu depuis l'onglet "
                                 "« Jouer » avec « 🐞 Lancer en debug » (choisis le lieu), ensuite ce bouton le refera tout seul.")
             return
-        if not debug.module_present(self.projet.soh):
+        if not debug.module_present(self.projet):
             messagebox.showwarning("Au même endroit", "Ton SoH n'a pas le module de lancement en debug de SohModder : "
                                    "je ne peux pas te remettre au même endroit (le jeu se lancera à l'écran titre).")
         n = len(journal.processus_soh())
@@ -289,8 +289,13 @@ class OngletJournal:
             return
         if n:
             journal.arreter_soh()
-        debug.preparer(self.projet.soh, cfg.get("entree", 0), cfg.get("age", "enfant"), cfg.get("niveau", 1),
-                       cfg.get("heure", 12), cfg.get("outils_dev", True))
+        try:   # (un lieu de « Mes lieux » : on refait aussi sohmod_lieu.json)
+            _, avert = lieux_communs.relancer_config(self.projet, cfg)
+        except (ValueError, OSError) as ex:
+            messagebox.showinfo("Au même endroit", str(ex))
+            return
+        if avert:
+            messagebox.showinfo("Il faut recompiler SoH", avert)
         self.app.lancer(True, True, garder_debug=True)
         self.etat.config(text="Relancé : le journal se remplit dans quelques secondes.")
 

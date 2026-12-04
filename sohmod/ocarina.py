@@ -21,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import createur, quetes
+from . import createur, lieux_communs, quetes
 from . import textes as T_
 
 FICHIER = "ocarina.json"
@@ -96,6 +96,8 @@ def resume_effet(e, ctx=None):
     if t in ("drapeau", "quete"):
         return f"{nom} : « {e.get('drapeau') or '?'} »"
     if t == "teleporter":
+        if ctx is not None and lieux_communs.est_mod(e.get("entree")):   # un départ de Link dans un de tes lieux
+            return f"Téléporte vers {ctx.libelle('entree', e.get('entree'))}"
         return f"Téléporte vers l'entrée {e.get('entree')}"
     if t == "son":
         return f"Son : {e.get('son')}"
@@ -164,6 +166,7 @@ def messages(d):
 def generer_cpp(projet, d):
     av = []
     ctx = quetes.Contexte(projet)
+    mod = lieux_communs.Resolveur(projet)   # tes lieux de « Mes lieux »
     acteurs = {n: (c, p) for n, c, p in quetes.ACTEURS}
     tables, chants = [], []
     qd = quetes.charger(projet)
@@ -188,7 +191,14 @@ def generer_cpp(projet, d):
                 n = dialogues.numero_drapeau(projet, dd, e["drapeau"])
                 effs.append("{ %s, %d, 1, 0 }" % ("E_DRAPEAU" if t == "drapeau" else "E_IMPULSION", n))
             elif t == "teleporter":
-                effs.append("{ E_TELEPORTER, %d, 0, 0 }" % int(e.get("entree") or 0))
+                if lieux_communs.est_mod(e.get("entree")):   # un départ de Link dans un de tes lieux
+                    r = mod.numero_entree(e.get("entree"))
+                    if r is None:
+                        av.append(f"« {c['nom']} » : le lieu « {lieux_communs.analyser(e.get('entree'))[0]} » n'existe plus")
+                        continue
+                    effs.append("{ E_TELEPORTER, %d, %d, 0 }" % (r[1], r[0]))   # a = départ de Link, b = n° du lieu
+                else:
+                    effs.append("{ E_TELEPORTER, %d, 0, 0 }" % int(e.get("entree") or 0))
             elif t == "soigner":
                 effs.append("{ E_SOIGNER, 0, 0, 0 }")
             elif t == "son":
@@ -198,7 +208,16 @@ def generer_cpp(projet, d):
         # les effets qui terminent (téléportation, message) passent en dernier
         effs.sort(key=lambda s: 1 if ("E_TELEPORTER" in s or "E_MESSAGE" in s) else 0)
         tables.append(f"static const Effet gEffets_{k}[] = {{ " + ", ".join(effs + ["{ E_FIN, 0, 0, 0 }"]) + " };")
-        lieux = [x for x in c.get("lieux", []) if x]
+        lieux = []
+        for x in c.get("lieux", []):
+            if lieux_communs.est_mod(x):
+                n = mod.numero(x)
+                if n is None:
+                    av.append(f"« {c['nom']} » : le lieu « {lieux_communs.analyser(x)[0]} » n'existe plus, ignoré")
+                    continue
+                lieux.append(str(n))
+            elif x:
+                lieux.append(x)
         tables.append(f"static const int gLieux_{k}[] = {{ " + ", ".join(lieux or ["0"]) + " };")
         fait = -1
         if c.get("une_fois"):
@@ -208,7 +227,7 @@ def generer_cpp(projet, d):
                       f"gEffets_{k} }},  // {c['nom']}")
     dialogues.enregistrer(projet, dd)   # (les numéros de drapeaux pris sont gardés)
     tpl = (Path(__file__).resolve().parent / "cpp_ocarina" / "ocarina.cpp.tpl").read_text()
-    texte = (tpl.replace("@@TABLES@@", "\n".join(tables))
+    texte = (tpl.replace("@@LIEUX_MOD@@", mod.cpp()).replace("@@TABLES@@", "\n".join(tables))
              .replace("@@CHANTS@@", "\n".join(chants) or "    { 0, { 0, 0, 0, 0, 0, 0, 0, 0 }, 0, NULL, -1, NULL },"))
     return texte, av
 

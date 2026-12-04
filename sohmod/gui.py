@@ -20,7 +20,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from PIL import Image, ImageTk
 
-from . import debug, interface, lieux, scenes, scripts, textes, textures
+from . import debug, interface, lieux, lieux_communs, scenes, scripts, textes, textures
 from .projet import LANGUES, Projet
 
 ICI = Path(__file__).resolve().parent.parent
@@ -524,7 +524,7 @@ class App(tk.Tk):
         self.charger_scenes()
         if any((self.projet.dossier / "creations").glob("*/config.json")):
             self._bouton_tester()
-        self._entrees = debug.entrees(self.projet.conf.get("sources_soh") or SOURCES_DEFAUT)
+        self._entrees_jeu = debug.entrees(self.projet.conf.get("sources_soh") or SOURCES_DEFAUT)
         self.filtrer_entrees()
         self._charger_extra()
         interface.decorer(self)
@@ -1892,6 +1892,7 @@ class App(tk.Tk):
         e.bind("<KeyRelease>", lambda _e: self.filtrer_entrees())
         self.liste_entrees = tk.Listbox(g, width=50, height=8, activestyle="none", exportselection=False)
         self.liste_entrees.pack(anchor="w")
+        self.liste_entrees.bind("<Map>", lambda _e: self.filtrer_entrees())   # tes lieux ont pu changer depuis tout à l'heure
         d = ttk.Frame(dbg, padding=(16, 0))
         d.pack(side="left", fill="y")
         ttk.Label(d, text="Âge :").grid(row=0, column=0, sticky="w")
@@ -1921,7 +1922,9 @@ class App(tk.Tk):
 
     def filtrer_entrees(self):
         q = self.var_entree.get().lower().split()
-        self._entrees_aff = [e for e in self._entrees if all(w in e[1].lower() for w in q)][:400]
+        # tes lieux de « Mes lieux » en tête (🗺️), puis ceux du jeu
+        tout = (lieux_communs.paires_entrees(self.projet) if self.projet else []) + getattr(self, "_entrees_jeu", [])
+        self._entrees_aff = [e for e in tout if all(w in e[1].lower() for w in q)][:400]
         self.liste_entrees.delete(0, "end")
         for num, nom in self._entrees_aff:
             self.liste_entrees.insert("end", nom)
@@ -1936,13 +1939,17 @@ class App(tk.Tk):
             messagebox.showinfo("Où ?", "Choisis un lieu dans la liste.")
             return
         num, nom = self._entrees_aff[sel[0]]
-        if not debug.module_present(self.projet.soh):
-            messagebox.showwarning("Lancement en debug", (
-                "Ton SoH n'a pas le module de lancement en debug de SohModder (il faut une version de SoH "
-                "compilée avec SohModderDebug.cpp).\n\nLe jeu va se lancer normalement : utilise le menu "
-                "Developer Tools > Warp de SoH pour te téléporter."))
+        if not debug.module_present(self.projet):
+            messagebox.showwarning("Lancement en debug", debug.MESSAGE_SANS_MODULE)
         niveau = debug.NIVEAUX.index(self.var_niveau.get())
-        debug.preparer(self.projet.soh, num, self.var_age.get(), niveau, int(self.var_heure.get()), self.var_outils.get())
+        try:   # entrée du jeu, ou aiguillage vers ton lieu (sohmod_lieu.json + entrée d'aiguillage)
+            _, avert = lieux_communs.preparer_lancement(self.projet, num, self.var_age.get(), niveau, int(self.var_heure.get()),
+                                                        self.var_outils.get())
+        except (ValueError, OSError) as ex:
+            messagebox.showinfo("Où ?", str(ex))
+            return
+        if avert:
+            messagebox.showinfo("Il faut recompiler SoH", avert)
         self.lancer(True, True, garder_debug=True)
         self.log(f"🐞 Démarrage : {nom.strip('★ ')} — {self.var_age.get()} — {self.var_niveau.get()} — {int(self.var_heure.get())} h")
 

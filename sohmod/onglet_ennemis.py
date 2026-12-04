@@ -2,7 +2,7 @@
 import tkinter as tk
 from tkinter import ttk
 
-from . import ennemis, personnages, scenes, donnees as donnees_jeu
+from . import ennemis, lieux_communs, personnages, scenes, donnees as donnees_jeu
 from .compil_commun import BasDePage
 
 TITRE = "  👹 Ennemis  "
@@ -132,6 +132,7 @@ class OngletEnnemis:
             fr = personnages.nom_francais(n)
             self.acteurs[f"{fr} ({n})" if fr else n] = n
         self.cb_acteur.config(values=list(self.acteurs))
+        self._maj_lieux()
         self.cur = 0 if self.liste_e else None
         self.remplir_liste()
 
@@ -157,12 +158,13 @@ class OngletEnnemis:
 
     def afficher(self):
         self._maj = True
+        self._maj_lieux()
         e = self.liste_e[self.cur] if self.cur is not None and self.cur < len(self.liste_e) else None
         if e is None:
             e = ennemis.normaliser({})
         self.v["nom"].set(e["nom"])
         self.v["acteur"].set(self.libelle_acteur(e["acteur"]))
-        self.v["lieu"].set(ennemis.LIEUX[e["lieu"]][0] if e["lieu"] else PARTOUT)
+        self.v["lieu"].set(ennemis.nom_lieu(e["lieu"], self.projet) if e["lieu"] else PARTOUT)
         self.v["teinte"].set(ennemis.TEINTES[e["teinte"]][0] if e["teinte"] else AUCUN)
         self.v["butin"].set(ennemis.BUTINS[e["butin"]][0] if e["butin"] else AUCUN)
         self.v_pv_on.set(e["pv"] is not None)
@@ -174,6 +176,24 @@ class OngletEnnemis:
             v._lbl.config(text=f"{v.get():g}")
         self._maj = False
 
+    def _noms_lieux_mod(self):
+        """{nom affiché: "mod:<slug>"} : tes lieux de « Mes lieux »"""
+        try:
+            return {l["nom"]: l["valeur"] for l in lieux_communs.liste(self.projet, jeu=False)} if self.projet else {}
+        except Exception:
+            return {}
+
+    def _maj_lieux(self):
+        """les lieux proposés : tes lieux (🗺️) en tête, puis ceux du jeu"""
+        self.cb_lieu.config(values=[PARTOUT] + list(self._noms_lieux_mod()) + [v[0] for v in ennemis.LIEUX.values()])
+
+    def _lieu_choisi(self):
+        txt = self.v["lieu"].get()
+        mod = self._noms_lieux_mod()
+        if txt in mod:
+            return mod[txt]
+        return next((k for k, v in ennemis.LIEUX.items() if v[0] == txt), None)
+
     def lire(self):
         if self._maj or self.cur is None or self.cur >= len(self.liste_e):
             return
@@ -184,7 +204,7 @@ class OngletEnnemis:
         except ValueError:
             pv, q = None, 1
         e = {"nom": self.v["nom"].get() or "Ennemi", "acteur": self.acteurs.get(self.v["acteur"].get(), "EN_TEST"),
-             "lieu": inv(ennemis.LIEUX, self.v["lieu"].get()), "pv": pv,
+             "lieu": self._lieu_choisi(), "pv": pv,
              "vitesse": round(float(self.v_vitesse.get()), 2), "taille": round(float(self.v_taille.get()), 2),
              "teinte": inv(ennemis.TEINTES, self.v["teinte"].get()), "butin": inv(ennemis.BUTINS, self.v["butin"].get()),
              "quantite": q}

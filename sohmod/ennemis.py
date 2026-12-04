@@ -7,7 +7,8 @@ Réglages dans <mod>/ennemis.json (autre fichier que personnages.json, dont le f
     teinte        -> Actor_SetColorFilter (z_actor.c) renouvelé à chaque image : colorFilterParams / colorFilterTimer,
                      lu par le dessin des ennemis qui gèrent le filtre (la plupart, pas tous)
     butin         -> hook OnEnemyDefeat (par ACTOR_xxx) : Item_DropCollectible (z_en_item00.c, ITEM00_xxx)
-    lieu          -> comparaison avec gPlayState->sceneNum (SCENE_xxx)
+    lieu          -> comparaison avec gPlayState->sceneNum (SCENE_xxx) ; pour un lieu de « Mes lieux » (pas de SCENE_xxx),
+                     SohMod_LieuActuel() (scripts/lieux_auto.cpp, voir lieux.generer_cpp)
     apparence     -> pas de C++ : onglet Textures (texture de l'ennemi), voir l'aide.
 Dégâts infligés : pas de réglage générique (chaque ennemi a ses propres colliders et attaques) : non proposé.
 Plusieurs ennemis peuvent viser le même type d'acteur avec des lieux différents ; le premier dont le lieu convient gagne.
@@ -61,7 +62,8 @@ def normaliser(e):
     out["nom"] = str(out["nom"])[:40] or "Ennemi"
     if not re.fullmatch(r"[A-Z0-9_]+", str(out["acteur"])):
         out["acteur"] = "EN_TEST"
-    out["lieu"] = out["lieu"] if out["lieu"] in LIEUX else None
+    # un lieu du jeu (clé de LIEUX) ou un de tes lieux de « Mes lieux » ("mod:<identifiant>")
+    out["lieu"] = out["lieu"] if (out["lieu"] in LIEUX or re.fullmatch(r"mod:[A-Za-z0-9_]+", str(out["lieu"]))) else None
     out["teinte"] = out["teinte"] if out["teinte"] in TEINTES else None
     out["butin"] = out["butin"] if out["butin"] in BUTINS else None
     try:
@@ -97,17 +99,34 @@ def _f(x):
     return f"{float(x):.4f}f"
 
 
-def generer_texte(liste):
-    from . import scripts
+def nom_lieu(cle, projet=None):
+    """nom affiché d'un lieu (du jeu ou « mod:<slug> »)"""
+    if cle in LIEUX:
+        return LIEUX[cle][0]
+    from . import lieux_communs
+    return lieux_communs.nom_de_valeur(projet, cle)
+
+
+def generer_texte(liste, projet=None):
+    from . import lieux_communs, scripts
     liste = [e for e in liste if modifie(e)]
     if not liste:
         return None
+    mod_existants = set()
+    if projet is not None:
+        from . import lieux
+        mod_existants = set(lieux.charger_tous(projet))
+    # un lieu de « Mes lieux » qui n'existe plus : l'ennemi n'est modifié nulle part (plutôt que partout)
+    mod = sorted({e["lieu"] for e in liste if lieux_communs.est_mod(e["lieu"]) and lieux_communs.analyser(e["lieu"])[0] in mod_existants})
     out = [ENTETE_AUTO, scripts.ENTETE.format(titre="Ennemis personnalisés (généré)").rstrip("\n"),
-           '#include "soh/ObjectExtension/ActorMaximumHealth.h"', "#include <cmath>", "",
+           '#include "soh/ObjectExtension/ActorMaximumHealth.h"', "#include <cmath>", "#include <cstring>", "",
            "// Vrai si cet ennemi doit être modifié ici (le lieu est facultatif).",
            "static bool Ici(int scene) {",
            "    return scene < 0 || (gPlayState != NULL && gPlayState->sceneNum == scene);",
            "}", ""]
+    if mod:   # tes lieux : pas de SCENE_xxx, on compare l'identifiant donné par scripts/lieux_auto.cpp
+        out += ['extern "C" const char* SohMod_LieuActuel();', "static bool IciMod(const char* lieu) {",
+                "    return gPlayState != NULL && strcmp(SohMod_LieuActuel(), lieu) == 0;", "}", ""]
     par_acteur = {}
     for i, e in enumerate(liste):
         par_acteur.setdefault(e["acteur"], []).append((i, e))
@@ -117,8 +136,12 @@ def generer_texte(liste):
         out.append(f"// ---------------------------------------------------------------- {acteur}")
         init, maj, mort = [], [], []
         for i, e in es:
-            cond = f"Ici({LIEUX[e['lieu']][1]})" if e["lieu"] else "true"
-            titre = f"// {e['nom']}" + (f" (seulement : {LIEUX[e['lieu']][0]})" if e["lieu"] else "")
+            if lieux_communs.est_mod(e["lieu"]):
+                sl = lieux_communs.analyser(e["lieu"])[0]
+                cond = f'IciMod("{sl}")' if sl in mod_existants else "false"
+            else:
+                cond = f"Ici({LIEUX[e['lieu']][1]})" if e["lieu"] else "true"
+            titre = f"// {e['nom']}" + (f" (seulement : {nom_lieu(e['lieu'], projet)})" if e["lieu"] else "")
             if e["taille"] != 1.0 or e["pv"] is not None or e["teinte"]:
                 init += [f"    {titre}", f"    if ({cond}) {{"]
                 if e["taille"] != 1.0:
@@ -157,7 +180,7 @@ def generer_texte(liste):
 
 def generer_script(projet):
     f = fichier_script(projet)
-    texte = generer_texte(charger(projet))
+    texte = generer_texte(charger(projet), projet)
     if texte is None:
         if f.exists():
             f.unlink()

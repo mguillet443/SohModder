@@ -21,6 +21,7 @@
 #include <deque>
 #include <vector>
 
+@@LIEUX_MOD@@
 @@ENUMS@@
 
 struct Etape {
@@ -401,11 +402,19 @@ static int Executer(const Etape& e) {
             Rupees_ChangeBy((s16)e.i[0]);
             return 1;
 
-        case E_TELEPORTER:
-            gPlayState->nextEntranceIndex = e.i[0];
+        case E_TELEPORTER: {
+            int entree = e.i[0];
+            if (e.i[1] > 0) {   // un départ de Link dans un de tes lieux (« Mes lieux ») : on passe par l'aiguillage
+                entree = EntreeLieuMod(e.i[1], e.i[2]);
+                if (entree < 0) {
+                    return 1;
+                }
+            }
+            gPlayState->nextEntranceIndex = entree;
             gPlayState->transitionTrigger = TRANS_TRIGGER_START;
             gPlayState->transitionType = TRANS_TYPE_FADE_BLACK;
             return 2;
+        }
 
         case E_APPARAITRE_PERSO:
             Actor_Spawn(&gPlayState->actorCtx, gPlayState, ACTOR_ID_EXTRA_MAX, e.f[0], e.f[1], e.f[2], 0, Angle(e.f[3]), 0,
@@ -559,7 +568,7 @@ static void Tick() {
     if (!JeuPret()) {
         return;
     }
-    gScene = gPlayState->sceneNum;
+    gScene = ContexteScene(gPlayState->sceneNum);
     // événements qui regardent un changement
     for (int k = 0; k < NB_EVTS && k < 256; k++) {
         const Evt& e = gEvts[k];
@@ -652,11 +661,12 @@ static void QuandOnOuvreUnDialogue(uint16_t* textId, bool* depuisLaTable) {
 static void QuandOnEntre(int16_t scene) {
     ToutArreter();
     memset(gPrec, 0, sizeof(gPrec));
-    gScene = scene;
-    Declencher(D_ENTRER, scene, 0, NULL);
+    gScene = ContexteScene(scene);
+    Declencher(D_ENTRER, gScene, 0, NULL);
 }
 
-static void QuandUnDrapeauDeScene(int16_t scene, int16_t type, int16_t flag) {
+static void QuandUnDrapeauDeScene(int16_t sceneJeu, int16_t type, int16_t flag) {
+    int scene = ContexteScene(sceneJeu);
     if (type == FLAG_SCENE_TREASURE) {
         Declencher(D_COFFRE, scene, flag, NULL);
     } else if (type == FLAG_SCENE_SWITCH) {

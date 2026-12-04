@@ -589,6 +589,8 @@ def entree_de_scene(sources, scene):
 def point_de_depart(projet, scene):
     """Où Link arrive dans cette scène. -> (ressource de la salle, x, y, z, rotation, numéro d'entrée ou None)"""
     from . import scenes
+    if scene.startswith("sohmod_"):
+        return _point_de_depart_lieu(projet, scene[len("sohmod_"):])
     A = projet.archive
     salles = scenes.scenes(A).get(scene)
     if not salles:
@@ -622,6 +624,22 @@ def point_de_depart(projet, scene):
     return salle, int(round(x)), int(round(y)), int(round(z)), ry, num
 
 
+def _point_de_depart_lieu(projet, sl):
+    """Un lieu de « Mes lieux » : le premier « Départ de Link » du lieu (lieux/<lieu>/export.json).
+    -> (ressource de la salle, x, y, z, rotation, "mod:<lieu>:<départ>" : valeur pour lieux_communs.preparer_lancement)"""
+    from . import lieux
+    exp = lieux.exporte(projet, sl)
+    if not exp or not exp.get("departs"):
+        raise ValueError("ce lieu n'a pas encore de « Départ de Link » exporté : ouvre-le dans Blender (Mes lieux), puis Ctrl+S")
+    dep = sorted(exp["departs"], key=lambda d: d["index"])[0]
+    ry = int(dep.get("ry", 0))
+    ang = ry / 32768.0 * math.pi
+    r = int(dep.get("salle", 0))
+    nom = lieux.PREFIXE + sl
+    return (f"scenes/shared/{nom}/{nom}_room_{r}", int(round(dep["x"] + 70 * math.sin(ang))), int(round(dep["y"])),
+            int(round(dep["z"] + 70 * math.cos(ang))), ry, f"mod:{sl}:{dep['index']}")
+
+
 def _acteurs_de_couche(projet, ressource):
     from . import scenes
     d = scenes.dossier_couche(projet, ressource)
@@ -640,16 +658,24 @@ def _ecrire_couche(d, ressource, acteurs):
 def placer(projet, perso, scene, pos=None):
     """Ajoute le personnage dans la salle où Link arrive dans cette scène (ou à pos = (salle, x, y, z, ry)).
     -> (placement, numéro d'entrée pour y aller)"""
+    from . import lieux, scenes
     salle, x, y, z, ry, entree = point_de_depart(projet, scene)
     if pos:
         salle, x, y, z, ry = pos
-    d, acteurs = _acteurs_de_couche(projet, salle)
     ident = id_acteur(projet.conf.get("sources_soh"))
-    acteurs = [a for a in acteurs if not (a["id"] == ident and a["params"] == perso["numero"])]
+    lieu = scenes.lieu_de(salle)
+    if lieu:   # un de tes lieux : ses acteurs vivent dans lieux/<lieu>/export.json (source unique)
+        acteurs = [a for a in lieux.acteurs_salle(projet, lieu[0], lieu[1]) if not (a["id"] == ident and a["params"] == perso["numero"])]
+    else:
+        d, acteurs = _acteurs_de_couche(projet, salle)
+        acteurs = [a for a in acteurs if not (a["id"] == ident and a["params"] == perso["numero"])]
     # le personnage regarde vers Link (qui arrive derrière lui)
     acteurs.append({"id": ident, "x": x, "y": y, "z": z, "rx": 0, "ry": (ry + 0x8000) % 0x10000 - 0x8000 if ry else 0x7FFF,
-                    "rz": 0, "params": perso["numero"]})
-    _ecrire_couche(d, salle, acteurs)
+                    "rz": 0, "params": perso["numero"], "nom": perso.get("nom", "Personnage créé")})
+    if lieu:
+        lieux.ecrire_acteurs(projet, lieu[0], lieu[1], acteurs)
+    else:
+        _ecrire_couche(d, salle, acteurs)
     pl = {"scene": scene, "salle": salle, "x": x, "y": y, "z": z, "entree": entree}
     perso["placements"] = [q for q in perso.get("placements", []) if q.get("salle") != salle] + [pl]
     enregistrer(projet, perso)
@@ -658,9 +684,19 @@ def placer(projet, perso, scene, pos=None):
 
 def retirer_placements(projet, perso):
     """Enlève le personnage de toutes les scènes du mod."""
-    from . import scenes
+    from . import lieux, scenes
     ident = id_acteur(projet.conf.get("sources_soh"))
     for pl in perso.get("placements", []):
+        lieu = scenes.lieu_de(pl["salle"])
+        if lieu:   # un de tes lieux (export.json)
+            acteurs = lieux.acteurs_salle(projet, lieu[0], lieu[1])
+            reste = [a for a in acteurs if not (a["id"] == ident and a["params"] == perso["numero"])]
+            if len(reste) != len(acteurs):
+                try:
+                    lieux.ecrire_acteurs(projet, lieu[0], lieu[1], reste)
+                except ValueError:
+                    pass
+            continue
         d, acteurs = _acteurs_de_couche(projet, pl["salle"])
         reste = [a for a in acteurs if not (a["id"] == ident and a["params"] == perso["numero"])]
         if len(reste) != len(acteurs):

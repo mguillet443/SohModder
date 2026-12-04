@@ -16,6 +16,9 @@
 #include <cmath>
 #include <deque>
 #include <utility>
+#include <cstring>
+
+@@LIEUX_MOD@@
 
 enum { E_FIN = 0, E_APPARAITRE = 1, E_HEURE = 2, E_DRAPEAU = 3, E_IMPULSION = 4, E_TELEPORTER = 5, E_SOIGNER = 6,
        E_SON = 7, E_MESSAGE = 8 };
@@ -68,7 +71,7 @@ static bool BonLieu(const Chant& c) {
         return true;
     }
     for (int i = 0; i < c.nbLieux; i++) {
-        if (gPlayState->sceneNum == c.lieux[i]) {
+        if (ContexteScene(gPlayState->sceneNum) == c.lieux[i]) {
             return true;
         }
     }
@@ -154,7 +157,16 @@ static void Lancer(const Chant& c) {
                 gRetombe.push_back({ e->a, 20 });
                 break;
             case E_TELEPORTER:
-                gPlayState->nextEntranceIndex = e->a;
+                {
+                    int entree = e->a;
+                    if (e->b > 0) {   // un départ de Link dans un de tes lieux (« Mes lieux ») : on passe par l'aiguillage
+                        entree = EntreeLieuMod(e->b, e->a);
+                        if (entree < 0) {
+                            return;
+                        }
+                    }
+                    gPlayState->nextEntranceIndex = entree;
+                }
                 gPlayState->transitionTrigger = TRANS_TRIGGER_START;
                 gPlayState->transitionType = TRANS_TYPE_FADE_BLACK;
                 return;
