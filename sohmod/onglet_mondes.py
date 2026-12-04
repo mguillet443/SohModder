@@ -90,6 +90,37 @@ class _Mondes:
     def charger(self, projet):
         self.projet = projet
         self.rafraichir()
+        self._empreinte = self._etat_fichiers()
+        if not getattr(self, "_surveille", False):
+            self._surveille = True
+            self.cadre.after(2000, self._surveiller)
+
+    def _etat_fichiers(self):
+        """dates des fichiers des lieux (export Blender, réglages) : sert à voir qu'un Ctrl+S a eu lieu"""
+        if not self.projet:
+            return ()
+        d = self.projet.dossier / "lieux"
+        if not d.is_dir():
+            return ()
+        out = []
+        for f in sorted(d.glob("*/*.json")):
+            try:
+                out.append((str(f), f.stat().st_mtime))
+            except OSError:
+                pass
+        return tuple(out)
+
+    def _surveiller(self):
+        """le graphe se met à jour tout seul quand Blender enregistre un lieu (Ctrl+S)"""
+        try:
+            e = self._etat_fichiers()
+            if e != getattr(self, "_empreinte", None):
+                self._empreinte = e
+                self.rafraichir()
+                self.app.dire("Mes lieux : mis à jour (enregistré depuis Blender).")
+        except Exception:
+            pass
+        self.cadre.after(2000, self._surveiller)
 
     def _lieux(self):
         return lieux.charger_tous(self.projet) if self.projet else {}
