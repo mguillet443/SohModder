@@ -495,7 +495,7 @@ class App(tk.Tk):
                     "Sur ce PC, SohModder ne sait pas encore où est Ship of Harkinian pour ce mod.\n\n"
                     "Choisis le dossier qui contient soh.exe / soh.elf et oot.o2r (lance SoH une fois avec ta ROM "
                     "s'il n'y a pas encore d'oot.o2r)."))
-                s = filedialog.askdirectory(title="Dossier de Ship of Harkinian (soh.exe / soh.elf + oot.o2r)",
+                s = filedialog.askdirectory(title="Dossier du programme Ship of Harkinian (soh.exe, soh.elf ou .AppImage)",
                                             initialdir=str(SOH_DEFAUT if SOH_DEFAUT.is_dir() else Path.home()))
                 if not s:
                     return

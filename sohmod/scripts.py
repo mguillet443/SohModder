@@ -150,6 +150,26 @@ def fichiers_a_deployer(projet):
     return out
 
 
+def installer_module_sohmodder(src):
+    """Le module C++ de SohModder (lancement en debug « démarrer n'importe où », lecture de sohmod_debug.json,
+    utilisé aussi par les lieux) doit être dans les sources de SoH. Chez quelqu'un qui vient de télécharger SoH,
+    il n'y est pas : on l'installe (une seule fois, sans doublon s'il existe déjà ailleurs dans les sources)."""
+    modele = Path(__file__).resolve().parent / "cpp_soh" / "SohModderDebug.cpp"
+    enh = src / "soh/soh/Enhancements"
+    cible = enh / "sohmod" / "_sohmodder" / "SohModderDebug.cpp"
+    deja = [p for p in enh.rglob("SohModderDebug.cpp") if p != cible] if enh.is_dir() else []
+    if deja:
+        if cible.exists():
+            cible.unlink()  # une copie existe déjà dans les sources : pas de doublon
+        return None
+    if not modele.exists() or not enh.is_dir():
+        return None
+    cible.parent.mkdir(parents=True, exist_ok=True)
+    if not cible.exists() or cible.read_bytes() != modele.read_bytes():
+        shutil.copy(modele, cible)
+    return cible
+
+
 def deployer(projet):
     """Copie les scripts du mod dans les sources de SoH. -> (dossier de destination, correspondance)"""
     src = projet.conf.get("sources_soh")
@@ -160,6 +180,7 @@ def deployer(projet):
     if dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
+    installer_module_sohmodder(Path(src).expanduser())
     corresp = {}
     for f in fichiers_a_deployer(projet):
         cible = dest / f.name

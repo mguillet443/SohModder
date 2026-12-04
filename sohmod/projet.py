@@ -36,6 +36,34 @@ version = "{version}"
 
 FICHIER_LOCAL = "sohmod.local.toml"
 
+
+def dossier_donnees_soh(dossier_exe):
+    """Dossier où SoH range oot.o2r, mods/, Save/, ses réglages et son journal. Ce n'est PAS toujours celui du
+    programme : les versions officielles Linux (AppImage, Flatpak) et macOS utilisent un dossier de données
+    (libultraship Context::GetAppDirectoryPath : SHIP_HOME, sinon SDL_GetPrefPath -> ~/.local/share/soh)."""
+    import os
+    import sys
+    d = Path(dossier_exe).expanduser()
+    if (d / "oot.o2r").exists():
+        return d
+    cands = []
+    if os.environ.get("SHIP_HOME"):
+        cands.append(Path(os.environ["SHIP_HOME"]).expanduser())
+    maison = Path.home()
+    xdg = Path(os.environ.get("XDG_DATA_HOME") or maison / ".local/share")
+    cands += [xdg / "soh", xdg / "Ship of Harkinian", xdg / "shipofharkinian"]
+    cands += sorted((maison / ".var/app").glob("*[Ss]hip*[Hh]arkinian*/data/soh"))
+    cands += sorted((maison / ".var/app").glob("*[Ss]hip*/.local/share/soh"))
+    if sys.platform == "darwin":
+        cands += [maison / "Library/Application Support/com.shipofharkinian.soh",
+                  maison / "Library/Application Support/soh"]
+    if sys.platform.startswith("win") and os.environ.get("APPDATA"):
+        cands += [Path(os.environ["APPDATA"]) / "soh", Path(os.environ["APPDATA"]) / "Ship of Harkinian"]
+    for c in cands:
+        if (c / "oot.o2r").exists():
+            return c
+    return d
+
 MODELE_TOML_PARTAGE = """# Projet de mod Ship of Harkinian (partagé entre les moddeurs : rien de propre à un PC ici)
 nom = "{nom}"
 # version des données extraites (auto = détectée toute seule ; sinon pal_1-0, ntsc_1-0, pal_gc...)
@@ -69,7 +97,8 @@ class Projet:
         local = self.dossier / FICHIER_LOCAL
         if local.exists():
             self.conf.update(tomllib.loads(local.read_text()))
-        self.soh = Path(self.conf.get("soh") or ".").expanduser()
+        self.soh_exe = Path(self.conf.get("soh") or ".").expanduser()
+        self.soh = dossier_donnees_soh(self.soh_exe)
         self._archive = None
 
     def regler_local(self, soh=None, sources=None):
@@ -83,7 +112,8 @@ class Projet:
         local.write_text("# Réglages de CE PC (pas partagés avec les autres moddeurs du projet)\n" +
                          "".join(f'{k} = "{v}"\n' for k, v in d.items()))
         self.conf.update(d)
-        self.soh = Path(self.conf["soh"]).expanduser()
+        self.soh_exe = Path(self.conf["soh"]).expanduser()
+        self.soh = dossier_donnees_soh(self.soh_exe)
         self._archive = None
 
     @staticmethod
@@ -153,11 +183,15 @@ class Projet:
         if libs.is_dir():
             env["LD_LIBRARY_PATH"] = f"{libs}:{env.get('LD_LIBRARY_PATH', '')}"
         for nom in ("soh.exe", "soh.elf", "soh.appimage", "soh.AppImage"):
-            exe = self.soh / nom
+            exe = self.soh_exe / nom
             if exe.exists():
-                return subprocess.Popen([str(exe)], cwd=self.soh, env=env,
+                return subprocess.Popen([str(exe)], cwd=self.soh_exe, env=env,
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        raise FileNotFoundError(f"SoH introuvable dans {self.soh} (soh.exe ou soh.elf)")
+        # AppImage portant un autre nom (ex. soh-9.0-linux.AppImage)
+        for exe in sorted(self.soh_exe.glob("*.[Aa]pp[Ii]mage")):
+            return subprocess.Popen([str(exe)], cwd=self.soh_exe, env=env,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        raise FileNotFoundError(f"SoH introuvable dans {self.soh_exe} (soh.exe, soh.elf ou un .AppImage)")
 
     # ---------------------------------------------------------------- extraction
     def extraire_textures(self, filtre, dossier="original"):
