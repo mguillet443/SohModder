@@ -182,7 +182,7 @@ class Projet:
         libs = Path.home() / ".local/sohdeps/root/usr/lib/x86_64-linux-gnu"
         if libs.is_dir():
             env["LD_LIBRARY_PATH"] = f"{libs}:{env.get('LD_LIBRARY_PATH', '')}"
-        for nom in ("soh.exe", "soh.elf", "soh.appimage", "soh.AppImage"):
+        for nom in ("soh.exe", "soh.elf", "soh.appimage", "soh.AppImage", "Release/soh.exe", "RelWithDebInfo/soh.exe"):
             exe = self.soh_exe / nom
             if exe.exists():
                 return subprocess.Popen([str(exe)], cwd=self.soh_exe, env=env,

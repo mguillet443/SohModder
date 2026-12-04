@@ -98,8 +98,7 @@ def module_present(dossier_soh):
     """Le lancement en debug a besoin du module SohModderDebug COMPILÉ dans le programme SoH lancé.
     dossier_soh = un Projet (on prend le dossier du programme) ou un dossier."""
     d = Path(getattr(dossier_soh, "soh_exe", dossier_soh))
-    for nom in ("soh.elf", "soh.exe", "soh"):
-        f = d / nom
+    for f in [d / n for n in ("soh.elf", "soh.exe", "soh")] + [d / s / "soh.exe" for s in ("Release", "RelWithDebInfo", "Debug")]:
         if f.is_file():
             try:
                 return b"sohmod_debug.json" in f.read_bytes()
@@ -114,5 +113,6 @@ MESSAGE_SANS_MODULE = (
     "(SohModder y installe ce fichier tout seul), puis lancer CE SoH recompilé. Un SoH téléchargé tout fait "
     "(AppImage, version Windows) ne l'a jamais.\n\n"
     "→ Onglet Scripts : « Compiler », puis indique à SohModder le dossier du SoH compilé "
-    "(build-cmake/soh) comme dossier de Ship of Harkinian.\n\n"
+    "(Linux : <sources>/build-cmake/soh ; Windows : le dossier où est le soh.exe compilé, souvent "
+    "<sources>/build/x64/Release) comme dossier de Ship of Harkinian, dans sohmod.local.toml (ligne soh = …).\n\n"
     "En attendant, le jeu se lance normalement : menu de SoH > Developer Tools > Warp pour te téléporter.")

@@ -150,6 +150,17 @@ def fichiers_a_deployer(projet):
     return out
 
 
+def dossier_build(src):
+    """dossier de compilation de SoH (celui qui contient CMakeCache.txt) : build-cmake (Linux), build/x64 (Windows)…"""
+    src = Path(src).expanduser()
+    for c in ("build-cmake", "build/x64", "build", "build-release", "out/build/x64-Release"):
+        if (src / c / "CMakeCache.txt").exists():
+            return src / c
+    for f in sorted(src.glob("*/CMakeCache.txt")) + sorted(src.glob("*/*/CMakeCache.txt")):
+        return f.parent
+    return None
+
+
 def installer_module_sohmodder(src):
     """Le module C++ de SohModder (lancement en debug « démarrer n'importe où », lecture de sohmod_debug.json,
     utilisé aussi par les lieux) doit être dans les sources de SoH. Chez quelqu'un qui vient de télécharger SoH,
@@ -196,7 +207,15 @@ def compiler(projet, ecrire):
     from . import code_acteurs  # code des objets du jeu modifié dans l'onglet « Code des objets »
     corresp.update(code_acteurs.appliquer_aux_sources(projet, projet.conf["sources_soh"]))
     src = Path(projet.conf["sources_soh"]).expanduser()
-    cmd = ["cmake", "--build", str(src / "build-cmake"), "-j4"]
+    build = dossier_build(src)
+    if build is None:
+        raise RuntimeError("Je ne trouve pas le dossier de compilation de SoH dans les sources (build-cmake, build/x64, "
+                           "build…, celui qui contient CMakeCache.txt). Compile SoH une première fois en suivant "
+                           "les instructions de Shipwright.")
+    ecrire(f"Dossier de compilation : {build}")
+    cmd = ["cmake", "--build", str(build), "-j4"]
+    if (build / "CMakeCache.txt").exists() and "Visual Studio" in (build / "CMakeCache.txt").read_text(errors="replace"):
+        cmd += ["--config", "Release"]
     import shutil as _sh
     import sys as _sys
     if not _sys.platform.startswith("win") and _sh.which("nice"):
