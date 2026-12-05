@@ -550,7 +550,7 @@ def image_du_materiau(mat):
     if mat and mat.use_nodes:
         for n in mat.node_tree.nodes:
             if n.type == "TEX_IMAGE" and n.image:
-                px = n.image.pixels[3::4] if n.image.has_data or n.image.pixels else []
+                px = n.image.pixels[:][3::4] if n.image.has_data or n.image.pixels else []
                 transp = bool(len(px)) and min(px) < 0.5
                 return bpy.path.abspath(n.image.filepath), transp
     return None, False

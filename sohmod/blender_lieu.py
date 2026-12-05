@@ -122,7 +122,7 @@ def preparer_image(img, dossier, cache):
             if w > 128 or h > 128:  # réduction automatique : le jeu n'affichera de toute façon que 64x64 au maximum
                 k = 128 / max(w, h)
                 c.scale(max(1, int(w * k)), max(1, int(h * k)))
-            px = c.pixels[3::4]
+            px = c.pixels[:][3::4]
             transp = bool(len(px)) and min(px) < 0.5
             c.filepath_raw = chemin
             c.file_format = "PNG"
@@ -154,6 +154,20 @@ def image_matiere(mat, dossier, cache):
         except Exception:
             cache[cle] = (None, False)
     return cache[cle]
+
+
+def coins_image_vide(ob):
+    """Empty « Image » (image de référence) -> 4 coins (monde Blender) + UV, dans l'ordre bas-gauche, bas-droite,
+    haut-droite, haut-gauche (même calcul que l'affichage de Blender : le grand côté vaut empty_display_size)"""
+    w, h = ob.data.size[:] if ob.data.size[0] and ob.data.size[1] else (1, 1)
+    ax, ay = (1.0, h / w) if w >= h else (w / h, 1.0)
+    t = ob.empty_display_size
+    ox, oy = ob.empty_image_offset[:]
+    coins = []
+    for u, v in ((0, 0), (1, 0), (1, 1), (0, 1)):
+        p = Vector(((ox + u) * ax * t, (oy + v) * ay * t, 0))
+        coins.append((ob.matrix_world @ p, (u, v)))
+    return coins
 
 
 def materiau_type(cle):
@@ -234,6 +248,31 @@ def exporter():
             elif ob.get("soh_dest_jeu") is not None:
                 dest = {"type": "jeu", "entree": int(ob["soh_dest_jeu"])}
             sorties.append({"nom": str(ob["soh_sortie"]), "salle": s, "dest": dest, "triangles": tz})
+        elif ob.type == "EMPTY" and ob.empty_display_type == "IMAGE":
+            # image de référence : exportée comme un panneau plat texturé (visible, sans collision)
+            if ob.hide_get():
+                continue
+            if ob.data is None:
+                avert.append(f"l'image « {ob.name} » n'a pas d'image chargée : ignorée")
+                continue
+            img, transp = preparer_image(ob.data, dossier, cache_img)
+            if img is None:
+                avert.append(f"l'image « {ob.name} » ({ob.data.name}) est illisible (fichier introuvable ?) : ignorée")
+                continue
+            transp = transp and ob.use_empty_image_alpha
+            k = (img, transp)
+            if k not in idx_mat[s]:
+                idx_mat[s][k] = len(salles[s]["materiaux"])
+                salles[s]["materiaux"].append({"image": img, "transparent": transp, "nom": ob.data.name})
+            c = [{"pos": list(vers_jeu(p)), "uv": list(uv)} for p, uv in coins_image_vide(ob)]
+            faces = [(0, 1, 2), (0, 2, 3)]
+            if ob.empty_image_side == "DOUBLE_SIDED":  # le jeu ne dessine que l'avant des faces : on ajoute le dos
+                faces += [(0, 2, 1), (0, 3, 2)]
+            for f in faces:
+                salles[s]["triangles"].append({"mat": idx_mat[s][k], "sommets": [dict(c[i]) for i in f]})
+            if not any("images de référence" in a for a in avert):
+                avert.append("images de référence exportées en panneau dans le jeu (mets « # » devant le nom d'une image "
+                             "pour qu'elle reste seulement dans Blender)")
         elif ob.type == "MESH":
             me = ob.evaluated_get(dep).to_mesh()
             bm = bmesh.new()
